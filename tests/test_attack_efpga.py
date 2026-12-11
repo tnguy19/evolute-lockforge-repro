@@ -1,4 +1,4 @@
-from evolute.efpga import build_fabric, region_ports, FabricParams, fabric_area, decode_lut_bits
+from evolute.efpga import build_fabric, region_ports, FabricParams, fabric_area, decode_lut_bits, program_from_bitstream
 from evolute.equiv import region_equivalent
 from evolute.lut import redact
 from evolute.sat_attack import sat_attack, oracle_from_circuit, apply_key
@@ -35,6 +35,20 @@ def test_efpga_fabric_programmed_equivalent(log2s):
     dec = decode_lut_bits(r.bitstream, r.luts, FabricParams())
     assert dec == [[r.attack_key[k] for k in l["lut_bits"]] for l in r.layout["luts"]]
     assert r.grid_logic ** 2 * FabricParams().N >= r.luts
+    # program the fabric from the bitstream alone: same function
+    prog = program_from_bitstream(r, FabricParams())
+    assert prog == r.attack_key
+    assert region_equivalent(apply_key(r.attack_circuit, prog), log2s, rin, rout)
+    # a flipped LUT bit in the stream is decoded into the programmed netlist
+    lut0 = 0                                     # first bit of CLB 0 = LUT 0 entry 0
+    bad = list(r.bitstream); bad[lut0] ^= 1
+    assert program_from_bitstream(r, FabricParams(), bad)[r.layout["luts"][0]["lut_bits"][0]] == bad[lut0]
+    # a set bit in an unused upper CB bit is rejected
+    cb0 = FabricParams().N * (2 ** FabricParams().K + 1)
+    bad = list(r.bitstream); bad[cb0 + 3] = 1
+    import pytest
+    with pytest.raises(ValueError):
+        program_from_bitstream(r, FabricParams(), bad)
 
 
 def test_routing_share_of_clb_area():

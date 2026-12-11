@@ -13,7 +13,7 @@ from .lut import effective_key_bits, redact
 from .netlist import Circuit
 from .sat_attack import apply_key
 from .selection import select
-from .splitter import Partition, split, verify_structure, reassemble
+from .splitter import Partition, split, verify_structure, reassemble, reassembly_isomorphic
 
 
 @dataclass
@@ -27,6 +27,7 @@ class Config:
     area: str = "yosys"           # unit | yosys | command
     efpga: str = "python"         # python | openfpga
     attack: str = "pysat"         # pysat | command
+    fold_outputs: bool = False    # True: redundant outputs (same/complement table) become BUF/NOT
     stop_at_timeout: bool = True  # like the paper: stop increasing k once a TO is met
     fabric: FabricParams = field(default_factory=FabricParams)
     seed: int = 0
@@ -37,7 +38,9 @@ def prepare(circuit: Circuit, cfg: Config) -> List[Partition]:
     parts = split(circuit, max(cfg.iterations))
     for p in parts[1:]:
         verify_structure(circuit, p)
-        assert sim_equivalent(reassemble(circuit, p), circuit, 1024), "split/merge changed the function"
+        top = reassemble(circuit, p)
+        assert reassembly_isomorphic(circuit, p, top), "reassembled netlist differs from the original"
+        assert sim_equivalent(top, circuit, 1024), "split/merge changed the function"
     return parts
 
 
@@ -58,7 +61,7 @@ def redaction_point(circuit: Circuit, part: Partition, k: int, cfg: Config, base
     """
     t0 = time.time()
     sel = select(circuit, part, k, w_ckt=cfg.w_ckt, max_inputs=cfg.max_inputs, strategy=cfg.strategy, seed=cfg.seed)
-    red = redact(circuit, part, sel.sids)
+    red = redact(circuit, part, sel.sids, fold_outputs=cfg.fold_outputs)
     region = set().union(*[part.subs[s].gates for s in sel.sids]) if sel.sids else set()
     rin, rout = region_ports(circuit, region)
     unlocked = apply_key(red.circuit, red.key)
@@ -77,7 +80,9 @@ def redaction_point(circuit: Circuit, part: Partition, k: int, cfg: Config, base
             "area_overhead_keystore_pct": _overhead(a + red.key_bits * NANGATE45["LATCH"], base_area),
             "correct_key_equivalent": bool(ok), "attack": att.as_dict(), "adjacent_pairs_selected": adj,
             "lut_inputs": [l["inputs"] for l in red.luts], "lut_outputs": [l["outputs"] for l in red.luts],
-            "gates_redacted": len(region), "seconds": round(time.time() - t0, 2), "sids": sids}
+            "gates_redacted": len(region),
+            "redundant_outputs": sum(l["redundant_outputs"] for l in red.luts),
+            "key_bits_folded": sum((l["outputs_total"] - l["redundant_outputs"]) << l["inputs"] for l in red.luts), "seconds": round(time.time() - t0, 2), "sids": sids}
 
 
 def efpga_point(circuit: Circuit, part: Partition, sids: List[int], cfg: Config, base_area: float,
@@ -101,12 +106,13 @@ def efpga_point(circuit: Circuit, part: Partition, sids: List[int], cfg: Config,
            "attack_key_bits": len(res.attack_key)}
     if run_attack and res.attack_circuit is not None:
         ok = region_equivalent(apply_key(res.attack_circuit, res.attack_key), circuit, rin, rout)
-        from .efpga import decode_lut_bits
+        from .efpga import program_from_bitstream
+        # program the fabric from the emitted bitstream alone and check the function
+        prog = program_from_bitstream(res, cfg.fabric)
         bs_ok = (len(res.bitstream) == res.bitstream_bits and
-                 decode_lut_bits(res.bitstream, res.luts, cfg.fabric) ==
-                 [[res.attack_key[k] for k in l["lut_bits"]] for l in res.layout["luts"]])
+                 region_equivalent(apply_key(res.attack_circuit, prog), circuit, rin, rout))
         out["correct_key_equivalent"] = bool(ok)
-        out["bitstream_generated_and_checked"] = bool(bs_ok)
+        out["programmed_from_bitstream_equivalent"] = bool(bs_ok)
         out["attack"] = backends.ATTACKS[cfg.attack](res.attack_circuit, circuit, cfg.timeout,
                                                      correct_key=res.attack_key).as_dict()
     return out
@@ -139,7 +145,8 @@ def run_benchmark(name: str, circuit: Circuit, cfg: Config, log=print) -> Dict:
             at = r["attack"]
             log(f"[{name}] iter{it} k={r['k']:>3} |k|={r['key_bits']:>6} (eff>={r['effective_key_bits']}) "
                 f"a%={r['area_overhead_pct']:>7} a%unit={r['area_overhead_unit_pct']:>7} "
-                f"a%+keystore={r['area_overhead_keystore_pct']:>7} t={at['seconds']:>8}s {at['status']} "
+                f"a%+keystore={r['area_overhead_keystore_pct']:>7} gates={r['gates_redacted']} "
+                f"redundant_outs={r['redundant_outputs']} t={at['seconds']:>8}s {at['status']} "
                 f"DIPs={at['iterations']} key_ok={at['key_correct']} correct_key_eq={r['correct_key_equivalent']}")
             if r["k"] < k:
                 n_elig = r["k"]
@@ -153,7 +160,7 @@ def run_benchmark(name: str, circuit: Circuit, cfg: Config, log=print) -> Dict:
                 f"bits={e['key_bits']} | logic-bound grid={e['fabric']['grid_logic_bound']} "
                 f"a%={e['area_overhead_logic_bound_pct']} bits={e['key_bits_logic_bound']} | attacked key="
                 f"{e['attack_key_bits']} t={ea.get('seconds')}s {ea.get('status')} DIPs={ea.get('iterations')} "
-                f"correct_key_eq={e.get('correct_key_equivalent')} bitstream_ok={e.get('bitstream_generated_and_checked')} "
+                f"correct_key_eq={e.get('correct_key_equivalent')} from_bitstream_ok={e.get('programmed_from_bitstream_equivalent')} "
                 f"key_ok={ea.get('key_correct')}")
     rec["seconds"] = round(time.time() - t0, 1)
     return rec

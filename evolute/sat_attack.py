@@ -6,10 +6,13 @@ a functional (unlocked) chip used as an input/output oracle.
 Implementation notes
 --------------------
 * Only the transitive fan-out of the key inputs ("key cone") is duplicated in
-  the miter; the key-independent logic is shared.  For each distinguishing
-  input pattern (DIP) the key-independent nets are constant-propagated by
-  simulation, so each DIP adds only two copies of the key cone.  This is an
-  exact optimisation: it does not change the set of keys that survive.
+  the miter; the key-independent logic is shared.
+* For each distinguishing input pattern (DIP) the key-independent nets are
+  constants (simulation) and these constants are propagated *forward* through the
+  key cone (``cnf.encode_simplified``): LUT MUX trees whose selects are decided
+  collapse to the addressed key bit, decided gates vanish.  Each DIP therefore
+  adds only the part of the two key-cone copies that still depends on the key.
+  Both optimisations are exact: they do not change the set of surviving keys.
 * The solver is interrupted after ``timeout`` seconds (EvoLUTe used 24 h on a
   32-core Xeon; this is configurable and recorded in every result).
 """
@@ -22,7 +25,7 @@ from typing import Callable, Dict, List, Optional
 
 from pysat.solvers import Solver
 
-from .cnf import CNF, encode
+from .cnf import CNF, encode, encode_simplified
 from .netlist import Circuit
 
 
@@ -131,15 +134,19 @@ def sat_attack(locked: Circuit, oracle: Callable[[Dict[str, int]], List[int]], t
             x = {n: int(X[n] in mv) for n in locked.inputs}
             y = oracle(x)
             it += 1
-            # constant-propagate key-independent logic for this DIP
+            # constant-propagate this DIP: key-independent nets are constants, and the
+            # constants are propagated forward through the key cone (encode_simplified)
             vals = locked.simulate({**x, **{k: 0 for k in locked.key_inputs}}, 1, order)
-            const_of = (lambda n: vals[n] if n not in kc and n in vals else None)
+            base_const = {n: v & 1 for n, v in vals.items() if n not in kc and n not in K1}
             for K in (K1, K2):
-                vm = dict(K)
-                encode(locked, cnf, vm, kc_order, gates=kc, const_of=const_of)
+                lits, const = encode_simplified(locked, cnf, dict(K), dict(base_const), kc_order, kc)
                 for i in out_idx:
                     o = locked.outputs[i]
-                    cnf.add([vm[o] if y[i] else -vm[o]])
+                    if o in const:
+                        if const[o] != y[i]:
+                            raise AssertionError("constant propagation contradicts the oracle")
+                        continue
+                    cnf.add([lits[o] if y[i] else -lits[o]])
             # new clauses only (cnf.top keeps growing; pysat accepts new vars)
             for cl in cnf.clauses:
                 s.add_clause(cl)

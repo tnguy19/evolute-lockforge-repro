@@ -1,0 +1,811 @@
+[
+ {
+  "benchmark": "sin",
+  "inputs": 24,
+  "outputs": 25,
+  "gates": 8985,
+  "logic_gates": 5416,
+  "base_area": 7648.032,
+  "base_area_unit": 7648.032,
+  "subcircuits_per_iter": [
+   5428,
+   2978,
+   1574
+  ],
+  "config": {
+   "iterations": [
+    1,
+    2
+   ],
+   "ks": [
+    5,
+    25,
+    60,
+    150
+   ],
+   "w_ckt": 0.5,
+   "max_inputs": 8,
+   "strategy": "rocgc",
+   "timeout": 180.0,
+   "area": "unit",
+   "efpga": "python",
+   "attack": "pysat",
+   "stop_at_timeout": true,
+   "fabric": {
+    "K": 4,
+    "N": 8,
+    "W": 20,
+    "Fc": 0.5,
+    "io_per_tile": 8,
+    "sel_width": 8,
+    "seed": 0
+   },
+   "seed": 0
+  },
+  "points": [
+   {
+    "iteration": 1,
+    "k": 5,
+    "requested_k": 5,
+    "key_bits": 80,
+    "effective_key_bits": 52,
+    "area": 7762.944,
+    "area_overhead_pct": 1.5,
+    "area_overhead_unit_pct": 1.5,
+    "area_overhead_keystore_pct": 4.28,
+    "correct_key_equivalent": true,
+    "attack": {
+     "status": "timeout",
+     "seconds": 180.026,
+     "iterations": 21,
+     "key_correct": null,
+     "notes": []
+    },
+    "adjacent_pairs_selected": 0,
+    "lut_inputs": [
+     3,
+     3,
+     3,
+     3,
+     3
+    ],
+    "lut_outputs": [
+     2,
+     2,
+     2,
+     2,
+     2
+    ],
+    "gates_redacted": 19,
+    "seconds": 184.97,
+    "sids": [
+     433,
+     1376,
+     1377,
+     1370,
+     50
+    ]
+   },
+   {
+    "iteration": 2,
+    "k": 5,
+    "requested_k": 5,
+    "key_bits": 544,
+    "effective_key_bits": 296,
+    "area": 8598.45,
+    "area_overhead_pct": 12.43,
+    "area_overhead_unit_pct": 12.43,
+    "area_overhead_keystore_pct": 31.35,
+    "correct_key_equivalent": true,
+    "attack": {
+     "status": "timeout",
+     "seconds": 180.032,
+     "iterations": 64,
+     "key_correct": null,
+     "notes": []
+    },
+    "adjacent_pairs_selected": 0,
+    "lut_inputs": [
+     5,
+     5,
+     5,
+     5,
+     4
+    ],
+    "lut_outputs": [
+     4,
+     3,
+     4,
+     4,
+     4
+    ],
+    "gates_redacted": 31,
+    "seconds": 181.91,
+    "sids": [
+     28,
+     25,
+     38,
+     720,
+     714
+    ]
+   }
+  ],
+  "efpga": [
+   {
+    "iteration": 1,
+    "k": 5,
+    "fabric": {
+     "luts": 10,
+     "clbs": 2,
+     "grid": "2x2",
+     "ios": 25,
+     "area": 11218.82,
+     "routing_share": 0.757,
+     "bitstream_bits": 1856,
+     "grid_logic_bound": "2x2",
+     "area_logic_bound": 11218.82,
+     "bitstream_logic_bound": 1856,
+     "attack_key_bits": 310
+    },
+    "region_area": 15.428,
+    "area": 18851.42,
+    "area_overhead_pct": 146.49,
+    "area_overhead_logic_bound_pct": 146.49,
+    "key_bits": 1856,
+    "key_bits_logic_bound": 1856,
+    "attack_key_bits": 310,
+    "correct_key_equivalent": true,
+    "bitstream_generated_and_checked": true,
+    "attack": {
+     "status": "timeout",
+     "seconds": 180.057,
+     "iterations": 72,
+     "key_correct": null,
+     "notes": []
+    }
+   },
+   {
+    "iteration": 2,
+    "k": 5,
+    "fabric": {
+     "luts": 20,
+     "clbs": 3,
+     "grid": "2x2",
+     "ios": 40,
+     "area": 11218.82,
+     "routing_share": 0.757,
+     "bitstream_bits": 1856,
+     "grid_logic_bound": "2x2",
+     "area_logic_bound": 11218.82,
+     "bitstream_logic_bound": 1856,
+     "attack_key_bits": 617
+    },
+    "region_area": 27.132,
+    "area": 18839.716,
+    "area_overhead_pct": 146.33,
+    "area_overhead_logic_bound_pct": 146.33,
+    "key_bits": 1856,
+    "key_bits_logic_bound": 1856,
+    "attack_key_bits": 617,
+    "correct_key_equivalent": true,
+    "bitstream_generated_and_checked": true,
+    "attack": {
+     "status": "timeout",
+     "seconds": 180.013,
+     "iterations": 23,
+     "key_correct": null,
+     "notes": []
+    }
+   }
+  ],
+  "seconds": 727.9
+ },
+ {
+  "benchmark": "arbiter",
+  "inputs": 256,
+  "outputs": 129,
+  "gates": 23361,
+  "logic_gates": 11839,
+  "base_area": 18657.772,
+  "base_area_unit": 18657.772,
+  "subcircuits_per_iter": [
+   12095,
+   6060,
+   3077
+  ],
+  "config": {
+   "iterations": [
+    1,
+    2
+   ],
+   "ks": [
+    5,
+    25,
+    60,
+    150
+   ],
+   "w_ckt": 0.5,
+   "max_inputs": 8,
+   "strategy": "rocgc",
+   "timeout": 180.0,
+   "area": "unit",
+   "efpga": "python",
+   "attack": "pysat",
+   "stop_at_timeout": true,
+   "fabric": {
+    "K": 4,
+    "N": 8,
+    "W": 20,
+    "Fc": 0.5,
+    "io_per_tile": 8,
+    "sel_width": 8,
+    "seed": 0
+   },
+   "seed": 0
+  },
+  "points": [
+   {
+    "iteration": 1,
+    "k": 5,
+    "requested_k": 5,
+    "key_bits": 80,
+    "effective_key_bits": 80,
+    "area": 18774.812,
+    "area_overhead_pct": 0.63,
+    "area_overhead_unit_pct": 0.63,
+    "area_overhead_keystore_pct": 1.77,
+    "correct_key_equivalent": true,
+    "attack": {
+     "status": "broken",
+     "seconds": 10.067,
+     "iterations": 70,
+     "key_correct": true,
+     "notes": []
+    },
+    "adjacent_pairs_selected": 0,
+    "lut_inputs": [
+     3,
+     3,
+     3,
+     3,
+     3
+    ],
+    "lut_outputs": [
+     2,
+     2,
+     2,
+     2,
+     2
+    ],
+    "gates_redacted": 15,
+    "seconds": 30.81,
+    "sids": [
+     514,
+     520,
+     532,
+     544,
+     556
+    ]
+   },
+   {
+    "iteration": 1,
+    "k": 25,
+    "requested_k": 25,
+    "key_bits": 400,
+    "effective_key_bits": 400,
+    "area": 19242.972,
+    "area_overhead_pct": 3.14,
+    "area_overhead_unit_pct": 3.14,
+    "area_overhead_keystore_pct": 8.84,
+    "correct_key_equivalent": true,
+    "attack": {
+     "status": "timeout",
+     "seconds": 181.274,
+     "iterations": 226,
+     "key_correct": null,
+     "notes": []
+    },
+    "adjacent_pairs_selected": 0,
+    "lut_inputs": [
+     3,
+     3,
+     3,
+     3,
+     3,
+     3,
+     3,
+     3,
+     3,
+     3,
+     3,
+     3,
+     3,
+     3,
+     3,
+     3,
+     3,
+     3,
+     3,
+     3,
+     3,
+     3,
+     3,
+     3,
+     3
+    ],
+    "lut_outputs": [
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2
+    ],
+    "gates_redacted": 75,
+    "seconds": 202.66,
+    "sids": [
+     514,
+     520,
+     532,
+     544,
+     556,
+     568,
+     580,
+     592,
+     604,
+     616,
+     628,
+     10,
+     636,
+     725,
+     24,
+     309,
+     319,
+     339,
+     359,
+     379,
+     399,
+     419,
+     439,
+     459,
+     479
+    ]
+   },
+   {
+    "iteration": 2,
+    "k": 5,
+    "requested_k": 5,
+    "key_bits": 320,
+    "effective_key_bits": 288,
+    "area": 19203.604,
+    "area_overhead_pct": 2.93,
+    "area_overhead_unit_pct": 2.93,
+    "area_overhead_keystore_pct": 7.49,
+    "correct_key_equivalent": true,
+    "attack": {
+     "status": "broken",
+     "seconds": 143.673,
+     "iterations": 249,
+     "key_correct": true,
+     "notes": []
+    },
+    "adjacent_pairs_selected": 0,
+    "lut_inputs": [
+     4,
+     5,
+     5,
+     5,
+     5
+    ],
+    "lut_outputs": [
+     4,
+     2,
+     2,
+     2,
+     2
+    ],
+    "gates_redacted": 33,
+    "seconds": 153.24,
+    "sids": [
+     8,
+     279,
+     282,
+     286,
+     289
+    ]
+   },
+   {
+    "iteration": 2,
+    "k": 25,
+    "requested_k": 25,
+    "key_bits": 1728,
+    "effective_key_bits": 1472,
+    "area": 21626.332,
+    "area_overhead_pct": 15.91,
+    "area_overhead_unit_pct": 15.91,
+    "area_overhead_keystore_pct": 40.55,
+    "correct_key_equivalent": true,
+    "attack": {
+     "status": "timeout",
+     "seconds": 180.293,
+     "iterations": 214,
+     "key_correct": null,
+     "notes": []
+    },
+    "adjacent_pairs_selected": 0,
+    "lut_inputs": [
+     4,
+     5,
+     5,
+     5,
+     5,
+     5,
+     5,
+     5,
+     5,
+     5,
+     5,
+     5,
+     5,
+     5,
+     5,
+     5,
+     5,
+     5,
+     5,
+     5,
+     5,
+     5,
+     5,
+     5,
+     5
+    ],
+    "lut_outputs": [
+     4,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     3,
+     3,
+     3,
+     3
+    ],
+    "gates_redacted": 173,
+    "seconds": 188.18,
+    "sids": [
+     8,
+     279,
+     282,
+     286,
+     289,
+     292,
+     295,
+     299,
+     302,
+     305,
+     308,
+     312,
+     315,
+     318,
+     321,
+     325,
+     328,
+     331,
+     334,
+     338,
+     341,
+     164,
+     176,
+     188,
+     200
+    ]
+   }
+  ],
+  "efpga": [
+   {
+    "iteration": 1,
+    "k": 25,
+    "fabric": {
+     "luts": 61,
+     "clbs": 8,
+     "grid": "4x4",
+     "ios": 115,
+     "area": 43377.15,
+     "routing_share": 0.757,
+     "bitstream_bits": 7040,
+     "grid_logic_bound": "3x3",
+     "area_logic_bound": 24680.54,
+     "bitstream_logic_bound": 4032,
+     "attack_key_bits": 1858
+    },
+    "region_area": 66.5,
+    "area": 61968.424,
+    "area_overhead_pct": 232.13,
+    "area_overhead_logic_bound_pct": 131.92,
+    "key_bits": 7040,
+    "key_bits_logic_bound": 4032,
+    "attack_key_bits": 1858,
+    "correct_key_equivalent": true,
+    "bitstream_generated_and_checked": true,
+    "attack": {
+     "status": "timeout",
+     "seconds": 180.148,
+     "iterations": 31,
+     "key_correct": null,
+     "notes": []
+    }
+   },
+   {
+    "iteration": 2,
+    "k": 25,
+    "fabric": {
+     "luts": 76,
+     "clbs": 10,
+     "grid": "6x6",
+     "ios": 168,
+     "area": 96475.01,
+     "routing_share": 0.757,
+     "bitstream_bits": 15552,
+     "grid_logic_bound": "4x4",
+     "area_logic_bound": 43377.15,
+     "bitstream_logic_bound": 7040,
+     "attack_key_bits": 2296
+    },
+    "region_area": 144.704,
+    "area": 114988.076,
+    "area_overhead_pct": 516.3,
+    "area_overhead_logic_bound_pct": 231.71,
+    "key_bits": 15552,
+    "key_bits_logic_bound": 7040,
+    "attack_key_bits": 2296,
+    "correct_key_equivalent": true,
+    "bitstream_generated_and_checked": true,
+    "attack": {
+     "status": "timeout",
+     "seconds": 180.006,
+     "iterations": 38,
+     "key_correct": null,
+     "notes": []
+    }
+   }
+  ],
+  "seconds": 938.9
+ },
+ {
+  "benchmark": "square",
+  "inputs": 64,
+  "outputs": 128,
+  "gates": 35693,
+  "logic_gates": 18485,
+  "base_area": 28753.536,
+  "base_area_unit": 28753.536,
+  "subcircuits_per_iter": [
+   18488,
+   10153,
+   5437
+  ],
+  "config": {
+   "iterations": [
+    1,
+    2
+   ],
+   "ks": [
+    5,
+    25,
+    60,
+    150
+   ],
+   "w_ckt": 0.5,
+   "max_inputs": 8,
+   "strategy": "rocgc",
+   "timeout": 180.0,
+   "area": "unit",
+   "efpga": "python",
+   "attack": "pysat",
+   "stop_at_timeout": true,
+   "fabric": {
+    "K": 4,
+    "N": 8,
+    "W": 20,
+    "Fc": 0.5,
+    "io_per_tile": 8,
+    "sel_width": 8,
+    "seed": 0
+   },
+   "seed": 0
+  },
+  "points": [
+   {
+    "iteration": 1,
+    "k": 5,
+    "requested_k": 5,
+    "key_bits": 104,
+    "effective_key_bits": 104,
+    "area": 28908.082,
+    "area_overhead_pct": 0.54,
+    "area_overhead_unit_pct": 0.54,
+    "area_overhead_keystore_pct": 1.5,
+    "correct_key_equivalent": true,
+    "attack": {
+     "status": "timeout",
+     "seconds": 181.288,
+     "iterations": 24,
+     "key_correct": null,
+     "notes": []
+    },
+    "adjacent_pairs_selected": 0,
+    "lut_inputs": [
+     3,
+     3,
+     3,
+     3,
+     3
+    ],
+    "lut_outputs": [
+     3,
+     2,
+     2,
+     3,
+     3
+    ],
+    "gates_redacted": 18,
+    "seconds": 228.96,
+    "sids": [
+     939,
+     3980,
+     3367,
+     711,
+     1174
+    ]
+   },
+   {
+    "iteration": 2,
+    "k": 5,
+    "requested_k": 5,
+    "key_bits": 368,
+    "effective_key_bits": 368,
+    "area": 29377.838,
+    "area_overhead_pct": 2.17,
+    "area_overhead_unit_pct": 2.17,
+    "area_overhead_keystore_pct": 5.58,
+    "correct_key_equivalent": true,
+    "attack": {
+     "status": "timeout",
+     "seconds": 180.978,
+     "iterations": 72,
+     "key_correct": null,
+     "notes": []
+    },
+    "adjacent_pairs_selected": 0,
+    "lut_inputs": [
+     4,
+     5,
+     4,
+     4,
+     4
+    ],
+    "lut_outputs": [
+     5,
+     4,
+     3,
+     4,
+     3
+    ],
+    "gates_redacted": 31,
+    "seconds": 195.96,
+    "sids": [
+     8,
+     5,
+     1645,
+     1085,
+     1304
+    ]
+   }
+  ],
+  "efpga": [
+   {
+    "iteration": 1,
+    "k": 5,
+    "fabric": {
+     "luts": 13,
+     "clbs": 2,
+     "grid": "2x2",
+     "ios": 25,
+     "area": 11218.82,
+     "routing_share": 0.757,
+     "bitstream_bits": 1856,
+     "grid_logic_bound": "2x2",
+     "area_logic_bound": 11218.82,
+     "bitstream_logic_bound": 1856,
+     "attack_key_bits": 403
+    },
+    "region_area": 14.896,
+    "area": 39957.456,
+    "area_overhead_pct": 38.97,
+    "area_overhead_logic_bound_pct": 38.97,
+    "key_bits": 1856,
+    "key_bits_logic_bound": 1856,
+    "attack_key_bits": 403,
+    "correct_key_equivalent": true,
+    "bitstream_generated_and_checked": true,
+    "attack": {
+     "status": "timeout",
+     "seconds": 180.023,
+     "iterations": 40,
+     "key_correct": null,
+     "notes": []
+    }
+   },
+   {
+    "iteration": 2,
+    "k": 5,
+    "fabric": {
+     "luts": 19,
+     "clbs": 3,
+     "grid": "2x2",
+     "ios": 38,
+     "area": 11218.82,
+     "routing_share": 0.757,
+     "bitstream_bits": 1856,
+     "grid_logic_bound": "2x2",
+     "area_logic_bound": 11218.82,
+     "bitstream_logic_bound": 1856,
+     "attack_key_bits": 589
+    },
+    "region_area": 25.536,
+    "area": 39946.816,
+    "area_overhead_pct": 38.93,
+    "area_overhead_logic_bound_pct": 38.93,
+    "key_bits": 1856,
+    "key_bits_logic_bound": 1856,
+    "attack_key_bits": 589,
+    "correct_key_equivalent": true,
+    "bitstream_generated_and_checked": true,
+    "attack": {
+     "status": "timeout",
+     "seconds": 180.022,
+     "iterations": 26,
+     "key_correct": null,
+     "notes": []
+    }
+   }
+  ],
+  "seconds": 788.1
+ }
+]

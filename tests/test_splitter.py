@@ -35,3 +35,20 @@ def test_boundaries_and_function(log2s):
                 assert o in log2s.outputs or any(p.owner[x] != s.sid for x in fo[o])
             for i in s.inputs:    # boundary in-node: driven outside
                 assert p.owner.get(i) != s.sid
+
+
+def test_reassembly_formally_identical_all_levels(log2s, mults):
+    """Every level iter1..iterN of two benchmarks: the reassembled top-level netlist is
+    gate-for-gate the original (formal, no SAT budget); a single changed gate is caught."""
+    from evolute.splitter import reassembly_isomorphic
+    from evolute.netlist import Gate
+    for c in (log2s, mults):
+        parts = split(c)
+        for p in parts[1:]:
+            assert reassembly_isomorphic(c, p)
+        p = parts[1]
+        top = reassemble(c, p)
+        n = next(n for n, g in top.gates.items() if g.op == "AND" and "__" in n)
+        g = top.gates[n]
+        top.gates[n] = Gate("OR", g.fanins)
+        assert not reassembly_isomorphic(c, p, top)

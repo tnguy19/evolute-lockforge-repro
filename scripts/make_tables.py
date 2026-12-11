@@ -37,54 +37,64 @@ def table(recs):
                          f"{e['key_bits']} (logic-bound {e.get('key_bits_logic_bound')}; attacked {e.get('attack_key_bits')}) | "
                          f"- | {fmt_t(a) if a['status'] != 'n/a' else 'n/a'} | {a['iterations']} | "
                          f"{a['key_correct'] if a.get('status') == 'broken' else '-'} | {e.get('correct_key_equivalent')} "
-                         f"(bitstream ok: {e.get('bitstream_generated_and_checked')}) |")
+                         f"(programmed from bitstream ok: {e.get('programmed_from_bitstream_equivalent')}) |")
     return "\n".join(lines) + "\n"
 
 
 def summary(recs):
-    """One row per benchmark & iteration: LUTs needed to reach timeout, a% there, vs eFPGA."""
-    rows = ["| benchmark | iter | timeout (s) | LUTs at first TO | a% LUT | a% LUT +key storage | ‖k‖ LUT | "
-            "a% eFPGA (IO-bound / logic-bound) | eFPGA bitstream |",
-            "|---|---|---|---|---|---|---|---|---|"]
+    """One row per benchmark & iteration: LUTs needed to reach timeout, a% there, vs eFPGA.
+    Every row carries the back-end a% *and* the deterministic unit-model a%, so rows that use
+    different back-ends (Yosys for the scaled set, unit for full EPFL) can be compared."""
+    rows = ["| benchmark | iter | area back-end | timeout (s) | LUTs at first TO | gates redacted | a% LUT | "
+            "a% LUT (unit) | a% LUT +key storage | ‖k‖ LUT (redundant outputs) | "
+            "a% eFPGA (IO-bound / logic-bound, storage incl.) | eFPGA bitstream |",
+            "|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for rec in recs:
         for it in sorted({p["iteration"] for p in rec["points"]}):
             pts = [p for p in rec["points"] if p["iteration"] == it]
             to = next((p for p in pts if p["attack"]["status"] == "timeout"), None)
             last = to or pts[-1]
             e = next((e for e in rec["efpga"] if e["iteration"] == it), None)
-            rows.append(f"| {rec['benchmark']} | {it} | {rec['config']['timeout']} | "
-                        f"{last['k'] if to else '>' + str(last['k'])} | {last['area_overhead_pct']} | "
-                        f"{last.get('area_overhead_keystore_pct')} | {last['key_bits']} | "
+            rows.append(f"| {rec['benchmark']} | {it} | {rec['config']['area']} | {rec['config']['timeout']} | "
+                        f"{last['k'] if to else '>' + str(last['k'])} | {last.get('gates_redacted', '-')} | "
+                        f"{last['area_overhead_pct']} | {last.get('area_overhead_unit_pct')} | "
+                        f"{last.get('area_overhead_keystore_pct')} | {last['key_bits']} "
+                        f"({last.get('redundant_outputs', '-')}) | "
                         f"{(str(e['area_overhead_pct']) + ' / ' + str(e.get('area_overhead_logic_bound_pct'))) if e else '-'} | "
                         f"{e['key_bits'] if e else '-'} |")
     return "\n".join(rows) + "\n"
 
 
 def growth_fit(rec):
-    """Fit SAT time vs #LUTs on the broken points: quadratic t = a k^2 and exponential
-    t = a e^{bk} (paper: 'somewhere between quadratic and exponential').  Reports R^2 and
-    the k at which each model reaches the paper's 24 h timeout."""
+    """Describe SAT time vs #LUTs on the broken points, *within the measured range only*:
+    power law t = a k^p and exponential t = a e^{bk}, both fitted by least squares in log
+    space with a free intercept.  Timed-out points are right-censored and left out, so the
+    fits describe the solved region and are NOT extrapolated (the round-2 review showed the
+    earlier 24 h extrapolation was not valid)."""
     import math
     out = []
     for it in sorted({p["iteration"] for p in rec["points"]}):
         pts = [(p["k"], p["attack"]["seconds"]) for p in rec["points"]
                if p["iteration"] == it and p["attack"]["status"] == "broken" and p["attack"]["seconds"] > 0]
+        n_to = sum(1 for p in rec["points"] if p["iteration"] == it and p["attack"]["status"] == "timeout")
         if len(pts) < 3:
             continue
-        ks = [k for k, _ in pts]; ts = [t for _, t in pts]
-        mt = sum(ts) / len(ts)
-        sst = sum((t - mt) ** 2 for t in ts)
-        a2 = sum(t * k * k for k, t in pts) / sum(k ** 4 for k in ks)
-        r2q = 1 - sum((t - a2 * k * k) ** 2 for k, t in pts) / sst
-        lx = [math.log(t) for t in ts]
-        n = len(ks); mk = sum(ks) / n; ml = sum(lx) / n
-        b = sum((k - mk) * (l - ml) for k, l in zip(ks, lx)) / sum((k - mk) ** 2 for k in ks)
-        la = ml - b * mk
-        r2e = 1 - sum((t - math.exp(la + b * k)) ** 2 for k, t in pts) / sst
-        k24q = math.sqrt(86400 / a2)
-        k24e = (math.log(86400) - la) / b if b > 0 else float("inf")
-        out.append(f"| {rec['benchmark']} | {it} | {len(pts)} | {a2:.4g}·k² (R²={r2q:.2f}) | "
-                   f"{math.exp(la):.3g}·e^({b:.3g}k) (R²={r2e:.2f}) | {k24q:.0f} | {k24e:.0f} |")
+        ly = [math.log(t) for _, t in pts]
+
+        def linfit(xs):
+            n = len(xs); mx = sum(xs) / n; my = sum(ly) / n
+            sxx = sum((x - mx) ** 2 for x in xs)
+            if sxx == 0:
+                return float("nan"), float("nan")
+            sl = sum((x - mx) * (y - my) for x, y in zip(xs, ly)) / sxx
+            ssr = sum((y - (my + sl * (x - mx))) ** 2 for x, y in zip(xs, ly))
+            sst = sum((y - my) ** 2 for y in ly)
+            return sl, (1 - ssr / sst) if sst else float("nan")
+
+        p_, r2p = linfit([math.log(k) for k, _ in pts])
+        b_, r2e = linfit([k for k, _ in pts])
+        out.append(f"| {rec['benchmark']} | {it} | {len(pts)} | {min(k for k, _ in pts)}–{max(k for k, _ in pts)} | "
+                   f"{n_to} | p = {p_:.2f} (R²={r2p:.2f}) | b = {b_:.3g}/LUT (R²={r2e:.2f}) |")
     return out
 
 
@@ -126,9 +136,11 @@ if __name__ == "__main__":
         fits = [r for rec in recs for r in growth_fit(rec)]
         if a.fig6:
             fits += growth_fit(json.loads(Path(a.fig6).read_text())[0])
-        fit_md = ("| benchmark | iter | #broken points | quadratic fit | exponential fit | k for 24 h (quad) | "
-                  "k for 24 h (exp) |\n|---|---|---|---|---|---|---|\n" + "\n".join(fits) + "\n")
-        Path(a.md).write_text("## Summary\n\n" + summary(recs) + "\n## SAT-time growth vs #LUTs (extrapolation to the "
-                              "paper's 24 h timeout)\n\n" + fit_md + "\n## Detailed results\n" + table(recs))
+        fit_md = ("| benchmark | iter | #broken points | k range | #TO points (censored, excluded) | "
+                  "power law t∝k^p (log-log R²) | exponential t∝e^(bk) (log R²) |\n|---|---|---|---|---|---|---|\n"
+                  + "\n".join(fits) + "\n\nDescriptive fits over the solved points only; not extrapolated "
+                  "beyond the measured k range.\n")
+        Path(a.md).write_text("## Summary\n\n" + summary(recs) + "\n## SAT-time growth vs #LUTs (in-range fits)\n\n"
+                              + fit_md + "\n## Detailed results\n" + table(recs))
     if a.fig6:
         fig6(json.loads(Path(a.fig6).read_text())[0], a.png)

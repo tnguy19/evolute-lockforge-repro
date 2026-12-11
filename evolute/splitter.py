@@ -296,3 +296,30 @@ def reassemble(circuit: Circuit, part: Partition) -> Circuit:
             top.add_gate(o, "BUF", [local[o]])
     top.check()
     return top
+
+
+def reassembly_isomorphic(circuit: Circuit, part: Partition, top: Circuit | None = None) -> bool:
+    """Formal (structural) proof that ``reassemble`` preserves the design: after removing
+    the port buffers and mapping every instance net ``sc<id>__g`` back to ``g``, the
+    top-level netlist must contain exactly the original gates with the same op and the
+    same fan-ins.  Identical netlists are trivially equivalent, so this holds for every
+    level of every benchmark, with no SAT budget (a miter on a multiplier may not finish)."""
+    top = top or reassemble(circuit, part)
+    alias = {}
+    for n, g in top.gates.items():
+        if n.startswith("sc") and "__" in n:
+            alias[n] = n.split("__", 1)[1]
+    seen = set()
+    for n, g in top.gates.items():
+        if n in alias:
+            orig = alias[n]
+            og = circuit.gates.get(orig)
+            if og is None or og.op != g.op or tuple(alias.get(f, f) for f in g.fanins) != tuple(og.fanins):
+                return False
+            if part.owner[orig] != int(n[2:].split("__", 1)[0]):
+                return False
+            seen.add(orig)
+        else:                                   # port buffer: out-port wire -> instance net
+            if g.op != "BUF" or len(g.fanins) != 1 or alias.get(g.fanins[0]) != n:
+                return False
+    return seen == set(circuit.gates)

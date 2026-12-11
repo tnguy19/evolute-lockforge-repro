@@ -40,6 +40,10 @@ LIB_URL = ("https://raw.githubusercontent.com/The-OpenROAD-Project/OpenROAD-flow
 
 
 def unit_area(c: Circuit) -> float:
+    """Sum of Nangate45 X1 cell areas.  Gates that reach no output are removed first
+    (synthesis would delete them too)."""
+    c = c.copy()
+    c.remove_dangling()
     a = 0.0
     two = {"AND": "AND2", "OR": "OR2", "NAND": "NAND2", "NOR": "NOR2", "XOR": "XOR2", "XNOR": "XNOR2"}
     for g in c.gates.values():
@@ -56,12 +60,33 @@ def unit_area(c: Circuit) -> float:
     return a
 
 
+def _sha256(path: Path) -> str:
+    import hashlib
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _expected_sha(path: Path) -> str | None:
+    sums = path.parent / "SHA256SUMS"
+    if not sums.exists():
+        return None
+    for line in sums.read_text().splitlines():
+        parts = line.split()
+        if len(parts) == 2 and parts[1] == path.name:
+            return parts[0]
+    return None
+
+
 def ensure_liberty(path: Path = DEFAULT_LIB) -> Path:
-    if path.exists():
-        return path
-    path.parent.mkdir(parents=True, exist_ok=True)
-    import urllib.request
-    urllib.request.urlretrieve(LIB_URL, path)
+    """Return the Liberty file, downloading it if missing, and check it against
+    pdk/SHA256SUMS when that file lists it (a mismatch raises, so area numbers are
+    always computed with the recorded library)."""
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        import urllib.request
+        urllib.request.urlretrieve(LIB_URL, path)
+    want = _expected_sha(path)
+    if want and _sha256(path) != want:
+        raise RuntimeError(f"{path} does not match pdk/SHA256SUMS (expected {want})")
     return path
 
 

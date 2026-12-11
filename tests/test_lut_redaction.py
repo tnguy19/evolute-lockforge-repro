@@ -91,3 +91,19 @@ def test_all_subcircuits_redactable_together(log2s):
         sids = eligible(log2s, parts[it], 8)
         red = redact(log2s, parts[it], sids)
         assert check_key(red.circuit, red.key, log2s) is True
+
+
+def test_fold_outputs_keeps_function_and_shrinks_key(log2s):
+    """Outputs with an identical or complemented truth table (e.g. d and NOT d) are
+    counted; folding them into BUF/NOT keeps the correct key functional and removes
+    exactly those LUTs from the key."""
+    parts = split(log2s, 1)
+    sids = select(log2s, parts[1], 60).sids
+    plain = redact(log2s, parts[1], sids)
+    folded = redact(log2s, parts[1], sids, fold_outputs=True)
+    red = sum(l["redundant_outputs"] for l in plain.luts)
+    assert red > 0
+    assert folded.key_bits == sum((l["outputs_total"] - l["redundant_outputs"]) << l["inputs"] for l in plain.luts)
+    assert folded.key_bits < plain.key_bits
+    assert check_key(folded.circuit, folded.key, log2s)
+    assert sim_equivalent(apply_key(folded.circuit, folded.key), log2s, 2048)

@@ -101,3 +101,84 @@ def encode(c: Circuit, cnf: CNF, varmap: Dict[str, int], order=None,
         gate_clauses(cnf, g.op, o, ins)
         v[n] = o
     return v
+
+
+def encode_simplified(c: Circuit, cnf: CNF, lits: Dict[str, int], const: Dict[str, int], order, gates: set):
+    """Encode ``gates`` with forward constant propagation.
+
+    ``lits`` maps already-encoded nets to CNF literals (negative literals allowed),
+    ``const`` maps nets with a known 0/1 value.  Gates whose output is decided by
+    constants are not encoded at all (stored in ``const``), and gates that reduce
+    to a single input (AND(1, x), MUX with a constant select, NOT, BUF, ...) become
+    aliases (possibly negated) of that input instead of new variables.  Used by the
+    SAT attack for each DIP, where every key-independent net is a constant: the LUT
+    MUX trees driven by primary-input selects collapse to the addressed key bit.
+    """
+    for n in order:
+        if n not in gates or n in lits or n in const:
+            continue
+        g = c.gates[n]
+        op = g.op
+        ins = [(const[f], None) if f in const else (None, lits[f]) for f in g.fanins]
+        cv = [v for v, _ in ins if v is not None]
+        lv = [l for v, l in ins if v is None]
+        if op == "CONST0" or op == "CONST1":
+            const[n] = int(op == "CONST1"); continue
+        if op in ("BUF", "NOT"):
+            inv = op == "NOT"
+            if cv:
+                const[n] = cv[0] ^ inv
+            else:
+                lits[n] = -lv[0] if inv else lv[0]
+            continue
+        if op in ("AND", "NAND", "OR", "NOR"):
+            dom = 0 if op in ("AND", "NAND") else 1          # dominating constant
+            neg = op in ("NAND", "NOR")
+            if dom in cv:
+                const[n] = dom ^ neg; continue
+            lv = list(dict.fromkeys(lv))
+            if not lv:
+                const[n] = (1 - dom) ^ neg; continue
+            if len(lv) == 1:
+                lits[n] = -lv[0] if neg else lv[0]; continue
+            if any(-l in lv for l in lv):                   # x & ~x
+                const[n] = dom ^ neg; continue
+            o = cnf.new()
+            gate_clauses(cnf, "AND" if dom == 0 else "OR", o, lv)
+            lits[n] = -o if neg else o
+            continue
+        if op in ("XOR", "XNOR"):
+            p = (sum(cv) & 1) ^ (op == "XNOR")
+            if not lv:
+                const[n] = p; continue
+            if len(lv) == 1:
+                lits[n] = -lv[0] if p else lv[0]; continue
+            o = cnf.new()
+            gate_clauses(cnf, "XOR", o, lv)
+            lits[n] = -o if p else o
+            continue
+        if op == "MUX":
+            (sc, sl), (ac, al), (bc, bl) = ins
+            if sc is not None:
+                v, l = (bc, bl) if sc else (ac, al)
+                if v is not None:
+                    const[n] = v
+                else:
+                    lits[n] = l
+                continue
+            if ac is not None and bc is not None:
+                if ac == bc:
+                    const[n] = ac
+                else:
+                    lits[n] = sl if bc else -sl
+                continue
+            if ac is None and bc is None and al == bl:
+                lits[n] = al; continue
+            a = al if ac is None else cnf.const(bool(ac))
+            b = bl if bc is None else cnf.const(bool(bc))
+            o = cnf.new()
+            gate_clauses(cnf, "MUX", o, [sl, a, b])
+            lits[n] = o
+            continue
+        raise ValueError(op)
+    return lits, const

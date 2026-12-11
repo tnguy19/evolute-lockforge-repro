@@ -1,0 +1,31 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0 -- /usr/local/bin/python3
+cachedir: .pytest_cache
+rootdir: /home/user/evolute-repro
+plugins: anyio-4.15.1, platformdirs-4.14.10
+collecting ... collected 22 items
+
+tests/test_attack_efpga.py::test_sat_attack_breaks_small_redaction PASSED [  4%]
+tests/test_attack_efpga.py::test_sat_attack_timeout_reported PASSED      [  9%]
+tests/test_attack_efpga.py::test_efpga_fabric_programmed_equivalent PASSED [ 13%]
+tests/test_attack_efpga.py::test_routing_share_of_clb_area PASSED        [ 18%]
+tests/test_lut_redaction.py::test_mux_tree_is_universal PASSED           [ 22%]
+tests/test_lut_redaction.py::test_key_length_and_correct_key PASSED      [ 27%]
+tests/test_lut_redaction.py::test_wrong_key_corrupts PASSED              [ 31%]
+tests/test_lut_redaction.py::test_support_folds_inverters PASSED         [ 36%]
+tests/test_lut_redaction.py::test_single_bit_flip_on_addressed_entry_corrupts PASSED [ 40%]
+tests/test_lut_redaction.py::test_all_subcircuits_redactable_together PASSED [ 45%]
+tests/test_netlist_io.py::test_c17_truth PASSED                          [ 50%]
+tests/test_netlist_io.py::test_bench_roundtrip PASSED                    [ 54%]
+tests/test_netlist_io.py::test_epfl_aiger_headers PASSED                 [ 59%]
+tests/test_netlist_io.py::test_verilog_writer PASSED                     [ 63%]
+tests/test_pipeline.py::test_end_to_end_unit_area PASSED                 [ 68%]
+tests/test_selection.py::test_eq1_by_hand PASSED                         [ 72%]
+tests/test_selection.py::test_conflict_is_direct_connection PASSED       [ 77%]
+tests/test_selection.py::test_rocgc_prefers_non_interfering PASSED       [ 81%]
+tests/test_selection.py::test_random_strategy_differs PASSED             [ 86%]
+tests/test_splitter.py::test_c17_iterations PASSED                       [ 90%]
+tests/test_splitter.py::test_each_subcircuit_processed_once PASSED       [ 95%]
+tests/test_splitter.py::test_boundaries_and_function PASSED              [100%]
+
+======================== 22 passed in 75.49s (0:01:15) =========================

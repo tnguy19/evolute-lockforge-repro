@@ -2,4 +2,4 @@ python-sat>=1.8.dev0
 networkx>=3.0
 pytest>=7
 matplotlib>=3.7
-yowasp-yosys>=0.40 ; platform_machine != "s390x"   # optional: open-source synthesis for the area back-end
+yowasp-yosys>=0.40 ; platform_machine != "s390x"   # default area back-end (Yosys+ABC); use --area unit to run without it

@@ -60,9 +60,11 @@ def lut_support(circuit: Circuit, sub: SubCircuit, part: Partition | None = None
     return support, trace
 
 
-def truth_table(circuit: Circuit, sub: SubCircuit, out: str, support=None) -> List[int]:
-    """Truth table of output ``out`` of ``sub`` over its LUT support (index = sum s_i 2^i)."""
-    support, trace = lut_support(circuit, sub) if support is None else support
+def truth_table(circuit: Circuit, sub: SubCircuit, out: str, support=None, part=None) -> List[int]:
+    """Truth table of output ``out`` of ``sub`` over its LUT support (index = sum s_i 2^i).
+    Pass ``part`` (or a precomputed ``support``) so the support is traced exactly as
+    ``redact`` traces it."""
+    support, trace = lut_support(circuit, sub, part) if support is None else support
     words, nbits = exhaustive_words(support)
     order = [g for g in circuit.topo_order() if g in sub.gates]
     mask0 = (1 << nbits) - 1
@@ -87,10 +89,16 @@ class Redacted:
         return len(self.key)
 
 
-def redact(circuit: Circuit, part: Partition, sids: List[int], key_prefix: str = "keyinput") -> Redacted:
+def redact(circuit: Circuit, part: Partition, sids: List[int], key_prefix: str = "keyinput",
+           fold_outputs: bool = False) -> Redacted:
     """Replace every selected sub-circuit by one MUX-tree LUT per output port.
 
-    key length for a sub-circuit with n (support) inputs and m outputs = m * 2^n."""
+    key length for a sub-circuit with n (support) inputs and m outputs = m * 2^n
+    (the paper's formula, default).  An output whose truth table equals another output's
+    table, or its complement, is *redundant* (e.g. a sub-circuit exporting both d and NOT d).
+    Redundant outputs are always counted in ``luts[i]['redundant_outputs']``; with
+    ``fold_outputs=True`` they are rebuilt as BUF/NOT of the first LUT instead of
+    getting their own LUT, which shortens the key but exposes that relation in the netlist."""
     c = circuit.copy(circuit.name + f"_evolute_it{part.iteration}_k{len(sids)}")
     key: Dict[str, int] = {}
     luts = []
@@ -101,7 +109,20 @@ def redact(circuit: Circuit, part: Partition, sids: List[int], key_prefix: str =
         tts = {o: truth_table(circuit, sub, o, sup) for o in sub.outputs}
         for g in sub.gates:                  # remove the original cone
             del c.gates[g]
+        seen: Dict[tuple, tuple] = {}        # truth table -> (output that owns the LUT, inverted?)
+        redundant, folded, owned = 0, 0, []
         for o in sub.outputs:
+            t = tuple(tts[o])
+            if t in seen:
+                redundant += 1
+                if fold_outputs:
+                    src, inv = seen[t]
+                    c.add_gate(o, "NOT" if inv else "BUF", [src])
+                    folded += 1
+                    continue
+            else:
+                seen[t] = (o, 0)
+                seen.setdefault(tuple(1 - b for b in t), (o, 1))
             knames = []
             for bit in tts[o]:
                 kn = f"{key_prefix}{kid}"
@@ -110,9 +131,13 @@ def redact(circuit: Circuit, part: Partition, sids: List[int], key_prefix: str =
                 key[kn] = bit
                 knames.append(kn)
             mux_tree(c, o, list(sup[0]), knames, prefix=f"lut{sid}_{o}")
-        luts.append({"sid": sid, "inputs": len(sup[0]), "ports_in": len(sub.inputs), "outputs": len(sub.outputs),
-                     "gates_removed": sub.size, "key_bits": len(sub.outputs) << len(sup[0]),
-                     "selects": list(sup[0]), "outs": list(sub.outputs)})
+            owned.append(o)
+        m = len(sub.outputs) - folded
+        luts.append({"sid": sid, "inputs": len(sup[0]), "ports_in": len(sub.inputs), "outputs": m,
+                     "outputs_total": len(sub.outputs), "redundant_outputs": redundant,
+                     "gates_removed": sub.size, "key_bits": m << len(sup[0]),
+                     "selects": list(sup[0]),
+                     "outs": owned})
     c.check()
     return Redacted(c, key, luts)
 

@@ -225,6 +225,47 @@ def decode_lut_bits(bitstream: List[int], n_luts: int, p: FabricParams) -> List[
     return out
 
 
+def program_from_bitstream(res: "EFPGAResult", p: FabricParams, bitstream: List[int] | None = None) -> Dict[str, int]:
+    """Decode a configuration bitstream into the key of the attack netlist, i.e. program
+    the fabric from the stream alone (no access to ``res.attack_key``).
+
+    Field mapping (see ``generate_bitstream``): LUT bits -> the LUT's MUX-tree keys; each
+    connection-box field holds the source index in its low ``log2(sel_width)`` bits (the
+    netlist models the CB as a sel_width:1 mux, the physical field is
+    ceil(log2(Fc*W+N)) bits wide, so the upper bits must be 0); output-switch selects sit
+    at the start of the IO frames.  Unused fields must be 0.  Raises ValueError on a stream
+    that violates this layout."""
+    bs = res.bitstream if bitstream is None else bitstream
+    _, _, _, bits_clb, bits_io = fabric_area(p)
+    if len(bs) != res.grid * res.grid * bits_clb + 4 * res.grid * bits_io:
+        raise ValueError("bitstream length does not match the fabric")
+    cb_bits = math.ceil(math.log2(int(p.W * p.Fc) + p.N))
+    sb = int(math.log2(p.sel_width))
+    key: Dict[str, int] = {}
+    luts = res.layout["luts"]
+    for i, l in enumerate(luts):
+        clb, slot = divmod(i, p.N)
+        base = clb * bits_clb + slot * (2 ** p.K + 1)
+        for k, b in zip(l["lut_bits"], bs[base: base + 2 ** p.K]):
+            key[k] = b
+        cb0 = clb * bits_clb + p.N * (2 ** p.K + 1) + slot * p.K * cb_bits
+        for j, sels in enumerate(l["pin_selects"]):
+            field_ = bs[cb0 + j * cb_bits: cb0 + (j + 1) * cb_bits]
+            if any(field_[sb:]):
+                raise ValueError(f"CB field of LUT {i} pin {j} selects a track the model does not have")
+            for k, b in zip(sels, field_[:sb]):
+                key[k] = b
+    io0 = res.grid * res.grid * bits_clb
+    pos = io0
+    for sels in res.layout["outputs"]:
+        for k in sels:
+            key[k] = bs[pos]
+            pos += 1
+    if set(key) != set(res.attack_key):
+        raise ValueError("bitstream does not cover every configuration bit of the netlist")
+    return key
+
+
 def _attack_netlist(c, region, luts, rin, rout, p: FabricParams, key_prefix):
     rng = random.Random(p.seed)
     sw = p.sel_width

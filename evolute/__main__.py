@@ -27,6 +27,7 @@ def main(argv=None):
     r.add_argument("--k", type=int, default=25); r.add_argument("--w-ckt", type=float, default=0.5)
     r.add_argument("--max-inputs", type=int, default=8); r.add_argument("--strategy", default="rocgc")
     r.add_argument("--out", required=True); r.add_argument("--key-out")
+    r.add_argument("--fold-outputs", action="store_true", help="BUF/NOT for outputs with a duplicate table")
     a = sp.add_parser("attack"); a.add_argument("locked"); a.add_argument("oracle")
     a.add_argument("--timeout", type=float, default=60)
     t = sp.add_parser("table2"); t.add_argument("bench", nargs="+")
@@ -36,6 +37,7 @@ def main(argv=None):
     t.add_argument("--efpga", default="python"); t.add_argument("--attack", default="pysat")
     t.add_argument("--strategy", default="rocgc"); t.add_argument("--max-inputs", type=int, default=8)
     t.add_argument("--w-ckt", type=float, default=0.5); t.add_argument("--no-stop", action="store_true")
+    t.add_argument("--fold-outputs", action="store_true")
     t.add_argument("--out", required=True)
     args = ap.parse_args(argv)
 
@@ -51,7 +53,7 @@ def main(argv=None):
             ap.error(f"--iter {args.iter}: the splitter stops at iter{len(parts) - 1} for this circuit")
         sel = select(c, parts[args.iter], args.k, w_ckt=args.w_ckt, max_inputs=args.max_inputs,
                      strategy=args.strategy)
-        red = redact(c, parts[args.iter], sel.sids)
+        red = redact(c, parts[args.iter], sel.sids, fold_outputs=args.fold_outputs)
         (write_verilog if args.out.endswith(".v") else write_bench)(red.circuit, args.out)
         key = "".join(str(red.key[k]) for k in red.circuit.key_inputs)
         Path(args.key_out or args.out + ".key").write_text(key + "\n")
@@ -63,7 +65,7 @@ def main(argv=None):
         res = sat_attack(L, oracle_from_circuit(O), timeout=args.timeout, verify_with=O)
         print(json.dumps(res.as_dict()))
     elif args.cmd == "table2":
-        cfg = Config(iterations=args.iters, ks=args.ks, timeout=args.timeout, area=args.area, efpga=args.efpga,
+        cfg = Config(fold_outputs=args.fold_outputs, iterations=args.iters, ks=args.ks, timeout=args.timeout, area=args.area, efpga=args.efpga,
                      attack=args.attack, strategy=args.strategy, max_inputs=args.max_inputs, w_ckt=args.w_ckt,
                      stop_at_timeout=not args.no_stop)
         out = []

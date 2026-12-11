@@ -61,8 +61,13 @@ def _openfpga(circuit: Circuit, region, params: FabricParams, attack_netlist: bo
         write_bench(sub, f)
         out = subprocess.run(cmd.split() + [str(f)], capture_output=True, text=True, check=True).stdout
     j = json.loads(out.strip().splitlines()[-1])
-    return EFPGAResult(j["luts"], j["clbs"], int(j["grid"]), j["ios"], j["area"], j["routing_share"],
-                       j["bitstream_bits"])
+    grid = int(j["grid"])
+    # An external compiler reports one implemented fabric; it is both the IO-bound and the
+    # logic-bound figure (the pipeline's headline overhead reads the *_logic fields).
+    return EFPGAResult(j["luts"], j["clbs"], grid, j["ios"], j["area"], j["routing_share"],
+                       j["bitstream_bits"], grid_logic=int(j.get("grid_logic", grid)),
+                       area_logic=float(j.get("area_logic", j["area"])),
+                       bitstream_logic=int(j.get("bitstream_logic", j["bitstream_bits"])))
 
 
 EFPGA = {"python": build_fabric, "openfpga": _openfpga}
