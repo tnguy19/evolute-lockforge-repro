@@ -101,10 +101,11 @@ EVOLUTE_ATTACK_CMD="./sld_wrapper.sh" python -m evolute table2 ... --attack comm
 | Forethought (LLM-A + PDF) | Overview, 12 core concepts, and the gaps the paper leaves open | `docs/agent_logs/llm_a/01_forethought.md` |
 | Implementation (LLM-A) | Python code generated and run locally on c17, the scaled set and EPFL | `docs/agent_logs/llm_a/02_implementation.md` |
 | Refinement loop (LLM-A) | B/C/S/R/P YAML, a concept-to-code check, local runs, and every error and fix; two more rounds driven by the judge | `docs/agent_logs/llm_a/03_refinement.md`, `04_refinement_round2.md`, `05_refinement_round3.md`, `judge/bcsrp_checklist.yaml` |
-| Validation (LLM-B, code only) | Separate chat with a different model: explanation, T/F exam, explanation comparison, B/C/S/R/P score | `judge/JUDGE_PROMPTS.md`, `docs/agent_logs/llm_b/` |
+| Validation (LLM-B, code only) | Claude Opus in a fresh, isolated chat per round (no paper, no shared context): explanation, T/F exam, explanation comparison, B/C/S/R/P score | `judge/JUDGE_PROMPTS.md`, `docs/agent_logs/llm_b/` |
 
 * **LLM-A:** Claude Opus 5.5 (`claude-opus-5-5`), running as a Claude Code agent with both PDFs.
-* **LLM-B:** a separate chat with a different model that never sees the paper (see `docs/agent_logs/llm_b/`).
+* **LLM-B:** Claude Opus in a fresh chat per round that never sees the paper (see `docs/agent_logs/llm_b/`).
+  Deviation from LockForge: the paper recommends a *different* model as judge (cross-model judging). Here the judge was the same model family as the coder (Claude Opus), so isolation comes only from separate chats with no shared context and no paper, not from a different model. Shared model biases between coder and judge cannot be ruled out.
 * Targets: judge Score ≥ 8, T/F ≥ 8/10, and all local runs passing.
 * **Round 1: Score 8/10 (B 0.8, C 1.0, S 1.0, R 0.5, P 0), T/F 10/10, SIMILAR. Round 2 (fresh chat):
   Score 9/10 (B 0.8, C 1.0, S 1.0, R 1.0, P 0), T/F 10/10, SIMILAR.** Both targets were met in both rounds.

@@ -1,7 +1,7 @@
 # LLM-B (Judge / Examiner) — ready-to-paste prompts
 
-Open a **new chat** with a *different* model from the coder (LLM-A = Claude Opus 5.5), e.g. ChatGPT,
-Gemini or DeepSeek, as LockForge recommends cross-model judging. **Do not upload either PDF.**
+Open a **new chat** for every round (this reproduction used Claude Opus, the same model family as the coder,
+in isolated chats; LockForge recommends a different model, see docs/REPORT.md). **Do not upload either PDF.**
 Send the four messages below **in order**, one at a time, and save every reply into
 `docs/agent_logs/llm_b/` (one file per message, e.g. `01_explain.md`, `02_tf.md`, `03_compare.md`, `04_score.md`).
 

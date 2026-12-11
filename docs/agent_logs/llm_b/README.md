@@ -1,8 +1,10 @@
 # LLM-B (judge / examiner) logs
 
-The user ran LLM-B in a separate chat with a different model. It got the code bundle only, never the
+The user ran LLM-B on **Claude Opus**, in a new, isolated chat for every round (no shared context with the coder or with earlier rounds). It got the code bundle only, never the
 paper. Each file holds the prompt sent and the judge's reply, verbatim, as the user pasted it
 back into the project.
+
+Deviation from LockForge: the paper recommends a *different* model as judge (cross-model judging). Here the judge was the same model family as the coder (Claude Opus), so isolation comes only from separate chats with no shared context and no paper, not from a different model. Shared model biases between coder and judge cannot be ruled out.
 
 | Round | Bundle | Files |
 |---|---|---|

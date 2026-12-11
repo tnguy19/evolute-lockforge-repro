@@ -6,9 +6,11 @@
   *"EvoLUTe: Evaluation of Look-Up-Table-based Fine-Grained IP Redaction"*, DATE 2023. No public code exists.
 * **Workflow:** LockForge (Saha et al., arXiv:2511.18531). LLM-A (the coder, with the paper) ran the
   forethought, implementation and refinement stages with local execution. LLM-B (the judge, code only)
-  ran in a separate chat on a different model and did the explanation, T/F exam, comparison and B/C/S/R/P scoring.
-* **LLM-A:** Claude Opus 5.5 (Claude Code agent, 4-core Linux container). **LLM-B:** a separate public LLM chat
-  run by the user. Every prompt and reply is in `docs/agent_logs/`.
+  ran in fresh, isolated chats (one new chat per round, no shared context, never given the paper) and did the
+  explanation, T/F exam, comparison and B/C/S/R/P scoring.
+* **LLM-A:** Claude Opus 5.5 (Claude Code agent, 4-core Linux container). **LLM-B:** Claude Opus, in a new chat per round
+  run by the user (rounds 1, 2 and 3). Every prompt and reply is in `docs/agent_logs/`.
+* **Deviation from LockForge:** the paper recommends a *different* model as judge (cross-model judging). Here the judge was the same model family as the coder (Claude Opus), so isolation comes only from separate chats with no shared context and no paper, not from a different model. Shared model biases between coder and judge cannot be ruled out.
 * **Hardware for the experiments:** 4 vCPU, 15 GB RAM, with 4 experiment jobs in parallel (attack times are
   wall-clock under that load). The paper used a 32-core 2.6 GHz Xeon and 64 GB RAM.
 
