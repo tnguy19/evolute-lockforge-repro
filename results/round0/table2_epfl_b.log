@@ -1,0 +1,10 @@
+[arbiter] gates=23361 area=18657.8 sub-circuits/iter=[23361, 11862, 6015]
+[arbiter] iter1 k=  5 |k|=    80 a%=   0.64 t=   9.095s broken eq=True
+[arbiter] iter1 k= 25 |k|=   400 a%=   3.21 t= 180.094s timeout eq=True
+[arbiter] iter1 eFPGA(k=25) a%=230.38 bits=6912 attack=timeout
+[arbiter] iter2 k=  5 |k|=   240 a%=   2.15 t=  65.108s broken eq=True
+[arbiter] iter2 k= 25 |k|=   768 a%=   6.47 t= 180.734s timeout eq=True
+[arbiter] iter2 eFPGA(k=25) a%=357.45 bits=10720 attack=timeout
+[multiplier] gates=50632 area=41265.1 sub-circuits/iter=[50632, 25416, 14711]
+[multiplier] iter1 k=  5 |k|=    40 a%=   0.13 t= 180.013s timeout eq=True
+[multiplier] iter1 eFPGA(k=5) a%=7.18 bits=480 attack=timeout

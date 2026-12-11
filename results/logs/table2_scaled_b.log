@@ -1,0 +1,18 @@
+[multiplier_s] logic gates=722 (+718 NOT/BUF) area=608.9 [yosys] sub-circuits/iter=[722, 394, 207] timeout=120.0s
+[multiplier_s] iter1 k=  5 |k|=   136 (eff>=86) a%=  16.51 a%unit=  18.04 a%+keystore=  75.93 t=   0.447s broken DIPs=26 key_ok=True correct_key_eq=True
+[multiplier_s] iter1 k= 25 |k|=   584 (eff>=410) a%=  89.21 a%unit=  76.49 a%+keystore= 344.34 t=  15.399s broken DIPs=64 key_ok=True correct_key_eq=True
+[multiplier_s] iter1 k= 30 |k|=   680 (eff>=482) a%=  103.8 a%unit=  88.82 a%+keystore= 400.87 t= 120.082s timeout DIPs=31 key_ok=None correct_key_eq=True
+[multiplier_s] iter1 eFPGA(k=30) grid=6x6 a%=15831.85 bits=15552 | logic-bound grid=4x4 a%=7111.18 bits=7040 | attacked key=2719 t=120.008s timeout DIPs=15 correct_key_eq=True bitstream_ok=True key_ok=None
+[multiplier_s] iter2 k=  5 |k|=   736 (eff>=276) a%=  54.48 a%unit=  113.7 a%+keystore= 376.02 t=   5.913s broken DIPs=97 key_ok=True correct_key_eq=True
+[multiplier_s] iter2 k= 25 |k|=  2672 (eff>=1065) a%= 242.16 a%unit= 408.29 a%+keystore=1409.48 t= 120.021s timeout DIPs=37 key_ok=None correct_key_eq=True
+[multiplier_s] iter2 eFPGA(k=25) grid=7x7 a%=21476.89 bits=21056 | logic-bound grid=4x4 a%=7106.25 bits=7040 | attacked key=3487 t=120.009s timeout DIPs=17 correct_key_eq=True bitstream_ok=True key_ok=None
+[arbiter_s] logic gates=893 (+568 NOT/BUF) area=502.5 [yosys] sub-circuits/iter=[926, 493, 262] timeout=120.0s
+[arbiter_s] iter1 k=  5 |k|=    96 (eff>=74) a%=   42.4 a%unit=  11.55 a%+keystore=  93.22 t=   1.442s broken DIPs=72 key_ok=True correct_key_eq=True
+[arbiter_s] iter1 k= 25 |k|=   544 (eff>=277) a%= 189.99 a%unit=  65.79 a%+keystore= 477.98 t=  21.649s broken DIPs=253 key_ok=True correct_key_eq=True
+[arbiter_s] iter1 k= 30 |k|=   624 (eff>=307) a%= 208.36 a%unit=  75.18 a%+keystore=  538.7 t=  38.578s broken DIPs=334 key_ok=True correct_key_eq=True
+[arbiter_s] iter1 k= 35 |k|=   704 (eff>=337) a%=  233.4 a%unit=  84.62 a%+keystore= 606.09 t=  56.403s broken DIPs=392 key_ok=True correct_key_eq=True
+[arbiter_s] iter1 k= 60 |k|=  1088 (eff>=456) a%= 351.46 a%unit= 129.38 a%+keystore= 927.42 t= 120.005s timeout DIPs=474 key_ok=None correct_key_eq=True
+[arbiter_s] iter1 eFPGA(k=60) grid=9x9 a%=42837.9 bits=34560 | logic-bound grid=5x5 a%=13368.77 bits=10880 | attacked key=4720 t=120.019s timeout DIPs=41 correct_key_eq=True bitstream_ok=True key_ok=None
+[arbiter_s] iter2 k=  5 |k|=   432 (eff>=252) a%= 150.56 a%unit=  60.06 a%+keystore= 379.25 t=  41.975s broken DIPs=389 key_ok=True correct_key_eq=True
+[arbiter_s] iter2 k= 25 |k|=  2480 (eff>=746) a%= 736.58 a%unit= 349.78 a%+keystore=2049.44 t= 120.233s timeout DIPs=331 key_ok=None correct_key_eq=True
+[arbiter_s] iter2 eFPGA(k=25) grid=7x7 a%=26027.32 bits=21056 | logic-bound grid=4x4 a%=8613.66 bits=7040 | attacked key=3123 t=120.015s timeout DIPs=30 correct_key_eq=True bitstream_ok=True key_ok=None

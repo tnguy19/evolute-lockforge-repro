@@ -1,0 +1,9 @@
+[arbiter_s] logic gates=893 (+568 NOT/BUF) area=1234.8 [unit] sub-circuits/iter=[926, 493, 262] timeout=120.0s
+[arbiter_s] iter1 k=  5 |k|=    96 (eff>=74) a%=  11.55 a%unit=  11.55 a%+keystore=  32.23 t=   1.264s broken DIPs=72 key_ok=True correct_key_eq=True
+[arbiter_s] iter1 k= 10 |k|=   208 (eff>=117) a%=  25.25 a%unit=  25.25 a%+keystore=  70.06 t=   3.628s broken DIPs=128 key_ok=True correct_key_eq=True
+[arbiter_s] iter1 k= 15 |k|=   328 (eff>=186) a%=  39.79 a%unit=  39.79 a%+keystore= 110.45 t=   7.597s broken DIPs=171 key_ok=True correct_key_eq=True
+[arbiter_s] iter1 k= 20 |k|=   440 (eff>=245) a%=  53.32 a%unit=  53.32 a%+keystore=  148.1 t=  11.379s broken DIPs=211 key_ok=True correct_key_eq=True
+[arbiter_s] iter1 k= 25 |k|=   544 (eff>=277) a%=  65.79 a%unit=  65.79 a%+keystore= 182.98 t=  21.698s broken DIPs=275 key_ok=True correct_key_eq=True
+[arbiter_s] iter1 k= 30 |k|=   624 (eff>=307) a%=  75.18 a%unit=  75.18 a%+keystore= 209.61 t=  36.823s broken DIPs=351 key_ok=True correct_key_eq=True
+[arbiter_s] iter1 k= 35 |k|=   704 (eff>=337) a%=  84.62 a%unit=  84.62 a%+keystore= 236.28 t=  45.957s broken DIPs=368 key_ok=True correct_key_eq=True
+[arbiter_s] iter1 k= 40 |k|=   784 (eff>=357) a%=  93.93 a%unit=  93.93 a%+keystore= 262.82 t=  57.055s broken DIPs=389 key_ok=True correct_key_eq=True

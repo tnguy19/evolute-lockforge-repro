@@ -1,0 +1,242 @@
+[
+ {
+  "benchmark": "multiplier_s",
+  "strategy": "rocgc",
+  "seed": 0,
+  "k": 25,
+  "key_bits": 584,
+  "adjacent_pairs_selected": 0,
+  "attack": {
+   "status": "broken",
+   "seconds": 12.311,
+   "iterations": 64,
+   "key_correct": true,
+   "notes": []
+  },
+  "area_overhead_pct": 76.49
+ },
+ {
+  "benchmark": "multiplier_s",
+  "strategy": "score",
+  "seed": 0,
+  "k": 25,
+  "key_bits": 632,
+  "adjacent_pairs_selected": 14,
+  "attack": {
+   "status": "timeout",
+   "seconds": 120.028,
+   "iterations": 49,
+   "key_correct": null,
+   "notes": []
+  },
+  "area_overhead_pct": 83.36
+ },
+ {
+  "benchmark": "multiplier_s",
+  "strategy": "random",
+  "seed": 1,
+  "k": 25,
+  "key_bits": 432,
+  "adjacent_pairs_selected": 4,
+  "attack": {
+   "status": "broken",
+   "seconds": 55.6,
+   "iterations": 50,
+   "key_correct": true,
+   "notes": []
+  },
+  "area_overhead_pct": 54.81
+ },
+ {
+  "benchmark": "multiplier_s",
+  "strategy": "random",
+  "seed": 2,
+  "k": 25,
+  "key_bits": 424,
+  "adjacent_pairs_selected": 4,
+  "attack": {
+   "status": "broken",
+   "seconds": 4.631,
+   "iterations": 45,
+   "key_correct": true,
+   "notes": []
+  },
+  "area_overhead_pct": 53.66
+ },
+ {
+  "benchmark": "multiplier_s",
+  "strategy": "random",
+  "seed": 3,
+  "k": 25,
+  "key_bits": 464,
+  "adjacent_pairs_selected": 2,
+  "attack": {
+   "status": "broken",
+   "seconds": 3.333,
+   "iterations": 50,
+   "key_correct": true,
+   "notes": []
+  },
+  "area_overhead_pct": 59.34
+ },
+ {
+  "benchmark": "arbiter_s",
+  "strategy": "rocgc",
+  "seed": 0,
+  "k": 25,
+  "key_bits": 544,
+  "adjacent_pairs_selected": 0,
+  "attack": {
+   "status": "broken",
+   "seconds": 15.24,
+   "iterations": 253,
+   "key_correct": true,
+   "notes": []
+  },
+  "area_overhead_pct": 65.79
+ },
+ {
+  "benchmark": "arbiter_s",
+  "strategy": "score",
+  "seed": 0,
+  "k": 25,
+  "key_bits": 536,
+  "adjacent_pairs_selected": 20,
+  "attack": {
+   "status": "broken",
+   "seconds": 89.267,
+   "iterations": 553,
+   "key_correct": true,
+   "notes": []
+  },
+  "area_overhead_pct": 65.08
+ },
+ {
+  "benchmark": "arbiter_s",
+  "strategy": "random",
+  "seed": 1,
+  "k": 25,
+  "key_bits": 360,
+  "adjacent_pairs_selected": 2,
+  "attack": {
+   "status": "broken",
+   "seconds": 6.589,
+   "iterations": 183,
+   "key_correct": true,
+   "notes": []
+  },
+  "area_overhead_pct": 42.16
+ },
+ {
+  "benchmark": "arbiter_s",
+  "strategy": "random",
+  "seed": 2,
+  "k": 25,
+  "key_bits": 320,
+  "adjacent_pairs_selected": 4,
+  "attack": {
+   "status": "broken",
+   "seconds": 3.46,
+   "iterations": 160,
+   "key_correct": true,
+   "notes": []
+  },
+  "area_overhead_pct": 36.75
+ },
+ {
+  "benchmark": "arbiter_s",
+  "strategy": "random",
+  "seed": 3,
+  "k": 25,
+  "key_bits": 336,
+  "adjacent_pairs_selected": 4,
+  "attack": {
+   "status": "broken",
+   "seconds": 5.152,
+   "iterations": 199,
+   "key_correct": true,
+   "notes": []
+  },
+  "area_overhead_pct": 38.78
+ },
+ {
+  "benchmark": "square_s",
+  "strategy": "rocgc",
+  "seed": 0,
+  "k": 25,
+  "key_bits": 632,
+  "adjacent_pairs_selected": 0,
+  "attack": {
+   "status": "broken",
+   "seconds": 82.086,
+   "iterations": 57,
+   "key_correct": true,
+   "notes": []
+  },
+  "area_overhead_pct": 38.69
+ },
+ {
+  "benchmark": "square_s",
+  "strategy": "score",
+  "seed": 0,
+  "k": 25,
+  "key_bits": 664,
+  "adjacent_pairs_selected": 9,
+  "attack": {
+   "status": "timeout",
+   "seconds": 121.971,
+   "iterations": 75,
+   "key_correct": null,
+   "notes": []
+  },
+  "area_overhead_pct": 40.81
+ },
+ {
+  "benchmark": "square_s",
+  "strategy": "random",
+  "seed": 1,
+  "k": 25,
+  "key_bits": 440,
+  "adjacent_pairs_selected": 1,
+  "attack": {
+   "status": "broken",
+   "seconds": 43.815,
+   "iterations": 46,
+   "key_correct": true,
+   "notes": []
+  },
+  "area_overhead_pct": 25.97
+ },
+ {
+  "benchmark": "square_s",
+  "strategy": "random",
+  "seed": 2,
+  "k": 25,
+  "key_bits": 448,
+  "adjacent_pairs_selected": 2,
+  "attack": {
+   "status": "broken",
+   "seconds": 100.054,
+   "iterations": 49,
+   "key_correct": true,
+   "notes": []
+  },
+  "area_overhead_pct": 26.54
+ },
+ {
+  "benchmark": "square_s",
+  "strategy": "random",
+  "seed": 3,
+  "k": 25,
+  "key_bits": 416,
+  "adjacent_pairs_selected": 0,
+  "attack": {
+   "status": "broken",
+   "seconds": 42.926,
+   "iterations": 47,
+   "key_correct": true,
+   "notes": []
+  },
+  "area_overhead_pct": 24.46
+ }
+]

@@ -1,0 +1,44 @@
+[sin_s] logic gates=2858 (+2780 NOT/BUF) area=2356.5 [yosys] sub-circuits/iter=[2868, 1567, 823] timeout=120.0s
+[sin_s] iter1 k=  5 |k|=    72 (eff>=42) a%=    0.6 a%unit=   2.28 a%+keystore=   8.73 t=   5.537s broken DIPs=23 key_ok=True correct_key_eq=True
+[sin_s] iter1 k= 25 |k|=   472 (eff>=377) a%=  22.12 a%unit=  15.37 a%+keystore=   75.4 t= 120.178s timeout DIPs=66 key_ok=None correct_key_eq=True
+[sin_s] iter1 eFPGA(k=25) grid=4x4 a%=1838.28 bits=7040 | logic-bound grid=3x3 a%=1044.87 bits=4032 | attacked key=1885 t=120.13s timeout DIPs=13 correct_key_eq=True bitstream_ok=True key_ok=None
+[sin_s] iter2 k=  5 |k|=   192 (eff>=96) a%=    4.8 a%unit=   6.84 a%+keystore=  26.47 t=   8.929s broken DIPs=55 key_ok=True correct_key_eq=True
+[sin_s] iter2 k= 25 |k|=  2192 (eff>=1102) a%=  71.64 a%unit=  83.43 a%+keystore= 319.08 t= 120.277s timeout DIPs=28 key_ok=None correct_key_eq=True
+[sin_s] iter2 eFPGA(k=25) grid=6x6 a%=4089.93 bits=15552 | logic-bound grid=4x4 a%=1836.67 bits=7040 | attacked key=3337 t=120.048s timeout DIPs=12 correct_key_eq=True bitstream_ok=True key_ok=None
+[square_s] logic gates=1551 (+1547 NOT/BUF) area=1242.0 [yosys] sub-circuits/iter=[1561, 875, 464] timeout=120.0s
+[square_s] iter1 k=  5 |k|=   128 (eff>=82) a%=    8.8 a%unit=   7.84 a%+keystore=  36.22 t=  80.172s broken DIPs=28 key_ok=True correct_key_eq=True
+[square_s] iter1 k= 25 |k|=   632 (eff>=414) a%=  50.87 a%unit=  38.69 a%+keystore= 186.23 t= 105.583s broken DIPs=56 key_ok=True correct_key_eq=True
+[square_s] iter1 k= 30 |k|=   744 (eff>=470) a%=  54.38 a%unit=  45.47 a%+keystore= 213.73 t= 120.009s timeout DIPs=45 key_ok=None correct_key_eq=True
+[square_s] iter1 eFPGA(k=30) grid=6x6 a%=7761.66 bits=15552 | logic-bound grid=4x4 a%=3486.31 bits=7040 | attacked key=2911 t=120.012s timeout DIPs=11 correct_key_eq=True bitstream_ok=True key_ok=None
+[square_s] iter2 k=  5 |k|=   896 (eff>=626) a%=  91.71 a%unit=  64.53 a%+keystore= 283.62 t=  70.317s broken DIPs=128 key_ok=True correct_key_eq=True
+[square_s] iter2 k= 25 |k|=  3392 (eff>=1594) a%= 202.93 a%unit= 242.25 a%+keystore= 929.43 t= 120.009s timeout DIPs=31 key_ok=None correct_key_eq=True
+[square_s] iter2 eFPGA(k=25) grid=8x8 a%=13720.33 bits=27392 | logic-bound grid=5x5 a%=5410.54 bits=10880 | attacked key=4060 t=120.219s timeout DIPs=11 correct_key_eq=True bitstream_ok=True key_ok=None
+[log2_s] logic gates=316 (+266 NOT/BUF) area=198.4 [yosys] sub-circuits/iter=[335, 205, 108] timeout=120.0s
+[log2_s] iter1 k=  5 |k|=   104 (eff>=84) a%=  57.77 a%unit=  32.67 a%+keystore= 197.18 t=   0.247s broken DIPs=43 key_ok=True correct_key_eq=True
+[log2_s] iter1 k= 25 |k|=   320 (eff>=261) a%= 213.27 a%unit=  94.56 a%+keystore= 642.23 t=   1.657s broken DIPs=118 key_ok=True correct_key_eq=True
+[log2_s] iter1 k= 30 |k|=   360 (eff>=287) a%= 222.92 a%unit= 105.38 a%+keystore=  705.5 t=   1.392s broken DIPs=105 key_ok=True correct_key_eq=True
+[log2_s] iter1 k= 35 |k|=   400 (eff>=317) a%= 246.38 a%unit= 116.42 a%+keystore= 782.57 t=   1.676s broken DIPs=114 key_ok=True correct_key_eq=True
+Traceback (most recent call last):
+  File "<frozen runpy>", line 203, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/home/user/evolute-repro/evolute/__main__.py", line 79, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/home/user/evolute-repro/evolute/__main__.py", line 71, in main
+    out.append(run_benchmark(Path(b).stem, backends.load_benchmark(b), cfg,
+               ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                             log=lambda m: print(m, flush=True)))
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/evolute-repro/evolute/pipeline.py", line 136, in run_benchmark
+    r = redaction_point(circuit, parts[it], k, cfg, base, base_unit)
+  File "/home/user/evolute-repro/evolute/pipeline.py", line 61, in redaction_point
+    red = redact(circuit, part, sel.sids)
+  File "/home/user/evolute-repro/evolute/lut.py", line 105, in redact
+    c.check()
+    ~~~~~~~^^
+  File "/home/user/evolute-repro/evolute/netlist.py", line 141, in check
+    self.topo_order()
+    ~~~~~~~~~~~~~~~^^
+  File "/home/user/evolute-repro/evolute/netlist.py", line 117, in topo_order
+    raise ValueError(f"net {f} (fanin of {n}) has no driver")
+ValueError: net _n63 (fanin of lut43__n85_m1_0) has no driver

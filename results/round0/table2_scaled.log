@@ -1,0 +1,40 @@
+[sin_s] gates=5638 area=2356.5 sub-circuits/iter=[5638, 2834, 1557]
+[sin_s] iter1 k=  5 |k|=    60 a%=   0.26 t=   8.868s broken eq=True
+[sin_s] iter1 k= 25 |k|=   212 a%=  12.16 t= 120.015s timeout eq=True
+[sin_s] iter1 eFPGA(k=25) a%=1037.5 bits=3936 attack=timeout
+[sin_s] iter2 k=  5 |k|=   144 a%=   9.29 t=  13.365s broken eq=True
+[sin_s] iter2 k= 25 |k|=   616 a%=  23.46 t= 120.044s timeout eq=True
+[sin_s] iter2 eFPGA(k=25) a%=2831.14 bits=10720 attack=timeout
+[square_s] gates=3098 area=1242.0 sub-circuits/iter=[3098, 1563, 882]
+[square_s] iter1 k=  5 |k|=    40 a%=   2.85 t=  44.529s broken eq=True
+[square_s] iter1 k= 25 |k|=   200 a%=  26.07 t=  69.275s broken eq=True
+[square_s] iter1 k= 30 |k|=   236 a%=  26.58 t=  87.641s broken eq=True
+[square_s] iter1 k= 35 |k|=   264 a%=  30.91 t= 120.054s timeout eq=True
+[square_s] iter1 eFPGA(k=35) a%=3460.51 bits=6912 attack=timeout
+[square_s] iter2 k=  5 |k|=   120 a%=  13.13 t=  60.927s broken eq=True
+[square_s] iter2 k= 25 |k|=   640 a%=  48.79 t=  65.671s broken eq=True
+[square_s] iter2 k= 30 |k|=   752 a%=  61.81 t=  84.235s broken eq=True
+[square_s] iter2 k= 35 |k|=   872 a%=   61.9 t= 120.593s timeout eq=True
+[square_s] iter2 eFPGA(k=35) a%=10446.56 bits=20832 attack=timeout
+[log2_s] gates=582 area=198.4 sub-circuits/iter=[582, 308, 187]
+[log2_s] iter1 k=  5 |k|=    32 a%=  27.88 t=   0.093s broken eq=True
+[log2_s] iter1 k= 25 |k|=   112 a%=  71.45 t=   0.316s broken eq=True
+[log2_s] iter1 k= 30 |k|=   132 a%=  83.91 t=   0.465s broken eq=True
+[log2_s] iter1 k= 35 |k|=   152 a%= 106.84 t=   0.392s broken eq=True
+[log2_s] iter1 k= 60 |k|=   252 a%= 183.38 t=   0.896s broken eq=True
+[log2_s] iter1 k= 90 |k|=   372 a%= 289.41 t=   1.127s broken eq=True
+[log2_s] iter1 k=150 |k|=   772 a%= 521.45 t= 120.226s timeout eq=True
+[log2_s] iter1 eFPGA(k=150) a%=85170.91 bits=27136 attack=timeout
+[log2_s] iter2 k=  5 |k|=   128 a%=  84.72 t=   0.341s broken eq=True
+[log2_s] iter2 k= 25 |k|=   328 a%=  237.0 t=   1.333s broken eq=True
+[log2_s] iter2 k= 30 |k|=   348 a%= 252.95 t=   1.101s broken eq=True
+[log2_s] iter2 k= 35 |k|=   368 a%= 268.36 t=   1.621s broken eq=True
+[log2_s] iter2 k= 60 |k|=   498 a%= 377.75 t=   3.614s broken eq=True
+[log2_s] iter2 k= 90 |k|=  1042 a%= 776.94 t= 120.201s timeout eq=True
+[log2_s] iter2 eFPGA(k=90) a%=48171.05 bits=15360 attack=timeout
+[multiplier_s] gates=1440 area=608.9 sub-circuits/iter=[1440, 722, 395]
+[multiplier_s] iter1 k=  5 |k|=    40 a%=   7.99 t=   0.098s broken eq=True
+[multiplier_s] iter1 k= 25 |k|=   168 a%=  33.64 t=    2.38s broken eq=True
+[multiplier_s] iter1 k= 30 |k|=   188 a%=  46.31 t=   3.277s broken eq=True
+[multiplier_s] iter1 k= 35 |k|=   208 a%=  47.84 t=   2.364s broken eq=True
+[multiplier_s] iter1 k= 60 |k|=   320 a%=  75.97 t=  28.219s broken eq=True

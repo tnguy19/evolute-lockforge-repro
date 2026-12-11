@@ -1,0 +1,11 @@
+[sin] gates=8985 area=7648.0 sub-circuits/iter=[8985, 4575, 2659]
+[sin] iter1 k=  5 |k|=    44 a%=   0.74 t= 180.554s timeout eq=True
+[sin] iter1 eFPGA(k=5) a%=145.46 bits=1792 attack=timeout
+[sin] iter2 k=  5 |k|=   216 a%=   4.66 t= 180.032s timeout eq=True
+[sin] iter2 eFPGA(k=5) a%=145.35 bits=1792 attack=timeout
+[square] gates=35693 area=28753.5 sub-circuits/iter=[35693, 18196, 10018]
+[square] iter1 k=  5 |k|=    48 a%=   0.22 t= 185.708s timeout eq=True
+[square] iter1 eFPGA(k=5) a%=38.69 bits=1792 attack=timeout
+[square] iter2 k=  5 |k|=   152 a%=   0.84 t= 189.321s timeout eq=True
+[square] iter2 eFPGA(k=5) a%=38.66 bits=1792 attack=timeout
+[log2] gates=54526 area=46046.7 sub-circuits/iter=[54526, 27548, 16063]

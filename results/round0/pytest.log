@@ -1,0 +1,28 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0 -- /usr/local/bin/python3
+cachedir: .pytest_cache
+rootdir: /home/user/evolute-repro
+plugins: anyio-4.15.1, platformdirs-4.14.10
+collecting ... collected 19 items
+
+tests/test_attack_efpga.py::test_sat_attack_breaks_small_redaction PASSED [  5%]
+tests/test_attack_efpga.py::test_sat_attack_timeout_reported PASSED      [ 10%]
+tests/test_attack_efpga.py::test_efpga_fabric_programmed_equivalent PASSED [ 15%]
+tests/test_attack_efpga.py::test_routing_dominates_clb_area PASSED       [ 21%]
+tests/test_lut_redaction.py::test_mux_tree_is_universal PASSED           [ 26%]
+tests/test_lut_redaction.py::test_key_length_and_correct_key PASSED      [ 31%]
+tests/test_lut_redaction.py::test_wrong_key_corrupts PASSED              [ 36%]
+tests/test_netlist_io.py::test_c17_truth PASSED                          [ 42%]
+tests/test_netlist_io.py::test_bench_roundtrip PASSED                    [ 47%]
+tests/test_netlist_io.py::test_epfl_aiger_headers PASSED                 [ 52%]
+tests/test_netlist_io.py::test_verilog_writer PASSED                     [ 57%]
+tests/test_pipeline.py::test_end_to_end_unit_area PASSED                 [ 63%]
+tests/test_selection.py::test_eq1_by_hand PASSED                         [ 68%]
+tests/test_selection.py::test_conflict_is_direct_connection PASSED       [ 73%]
+tests/test_selection.py::test_rocgc_prefers_non_interfering PASSED       [ 78%]
+tests/test_selection.py::test_random_strategy_differs PASSED             [ 84%]
+tests/test_splitter.py::test_c17_iterations PASSED                       [ 89%]
+tests/test_splitter.py::test_each_subcircuit_processed_once PASSED       [ 94%]
+tests/test_splitter.py::test_boundaries_and_function PASSED              [100%]
+
+======================== 19 passed in 65.89s (0:01:05) =========================
