@@ -33,6 +33,7 @@
    "area": "yosys",
    "efpga": "python",
    "attack": "pysat",
+   "fold_outputs": false,
    "stop_at_timeout": true,
    "fabric": {
     "K": 4,
@@ -59,8 +60,8 @@
     "correct_key_equivalent": true,
     "attack": {
      "status": "broken",
-     "seconds": 6.685,
-     "iterations": 30,
+     "seconds": 5.498,
+     "iterations": 26,
      "key_correct": true,
      "notes": []
     },
@@ -80,7 +81,9 @@
      3
     ],
     "gates_redacted": 17,
-    "seconds": 15.05,
+    "redundant_outputs": 2,
+    "key_bits_folded": 56,
+    "seconds": 14.63,
     "sids": [
      415,
      409,
@@ -102,8 +105,8 @@
     "correct_key_equivalent": true,
     "attack": {
      "status": "timeout",
-     "seconds": 120.467,
-     "iterations": 67,
+     "seconds": 120.055,
+     "iterations": 107,
      "key_correct": null,
      "notes": []
     },
@@ -163,7 +166,9 @@
      3
     ],
     "gates_redacted": 92,
-    "seconds": 125.41,
+    "redundant_outputs": 18,
+    "key_bits_folded": 328,
+    "seconds": 125.86,
     "sids": [
      415,
      409,
@@ -205,8 +210,8 @@
     "correct_key_equivalent": true,
     "attack": {
      "status": "broken",
-     "seconds": 6.669,
-     "iterations": 52,
+     "seconds": 6.629,
+     "iterations": 48,
      "key_correct": true,
      "notes": []
     },
@@ -226,7 +231,9 @@
      4
     ],
     "gates_redacted": 34,
-    "seconds": 13.51,
+    "redundant_outputs": 1,
+    "key_bits_folded": 208,
+    "seconds": 15.34,
     "sids": [
      271,
      210,
@@ -248,8 +255,8 @@
     "correct_key_equivalent": true,
     "attack": {
      "status": "timeout",
-     "seconds": 120.045,
-     "iterations": 30,
+     "seconds": 120.064,
+     "iterations": 33,
      "key_correct": null,
      "notes": []
     },
@@ -309,7 +316,9 @@
      4
     ],
     "gates_redacted": 173,
-    "seconds": 125.68,
+    "redundant_outputs": 23,
+    "key_bits_folded": 1744,
+    "seconds": 127.67,
     "sids": [
      271,
      210,
@@ -364,10 +373,10 @@
     "key_bits_logic_bound": 4032,
     "attack_key_bits": 1885,
     "correct_key_equivalent": true,
-    "bitstream_generated_and_checked": true,
+    "programmed_from_bitstream_equivalent": true,
     "attack": {
      "status": "timeout",
-     "seconds": 120.068,
+     "seconds": 120.01,
      "iterations": 13,
      "key_correct": null,
      "notes": []
@@ -397,17 +406,17 @@
     "key_bits_logic_bound": 7040,
     "attack_key_bits": 3337,
     "correct_key_equivalent": true,
-    "bitstream_generated_and_checked": true,
+    "programmed_from_bitstream_equivalent": true,
     "attack": {
      "status": "timeout",
-     "seconds": 120.014,
-     "iterations": 13,
+     "seconds": 120.003,
+     "iterations": 12,
      "key_correct": null,
      "notes": []
     }
    }
   ],
-  "seconds": 529.2
+  "seconds": 539.9
  },
  {
   "benchmark": "square_s",
@@ -443,6 +452,7 @@
    "area": "yosys",
    "efpga": "python",
    "attack": "pysat",
+   "fold_outputs": false,
    "stop_at_timeout": true,
    "fabric": {
     "K": 4,
@@ -469,7 +479,7 @@
     "correct_key_equivalent": true,
     "attack": {
      "status": "broken",
-     "seconds": 67.851,
+     "seconds": 72.826,
      "iterations": 30,
      "key_correct": true,
      "notes": []
@@ -490,7 +500,9 @@
      4
     ],
     "gates_redacted": 20,
-    "seconds": 114.57,
+    "redundant_outputs": 6,
+    "key_bits_folded": 80,
+    "seconds": 117.77,
     "sids": [
      359,
      20,
@@ -512,8 +524,8 @@
     "correct_key_equivalent": true,
     "attack": {
      "status": "broken",
-     "seconds": 94.777,
-     "iterations": 57,
+     "seconds": 90.106,
+     "iterations": 56,
      "key_correct": true,
      "notes": []
     },
@@ -573,7 +585,9 @@
      3
     ],
     "gates_redacted": 100,
-    "seconds": 147.98,
+    "redundant_outputs": 30,
+    "key_bits_folded": 392,
+    "seconds": 146.08,
     "sids": [
      359,
      20,
@@ -615,8 +629,8 @@
     "correct_key_equivalent": true,
     "attack": {
      "status": "timeout",
-     "seconds": 120.276,
-     "iterations": 65,
+     "seconds": 121.172,
+     "iterations": 60,
      "key_correct": null,
      "notes": []
     },
@@ -686,7 +700,9 @@
      3
     ],
     "gates_redacted": 120,
-    "seconds": 123.29,
+    "redundant_outputs": 35,
+    "key_bits_folded": 464,
+    "seconds": 125.24,
     "sids": [
      359,
      20,
@@ -733,8 +749,8 @@
     "correct_key_equivalent": true,
     "attack": {
      "status": "broken",
-     "seconds": 58.732,
-     "iterations": 111,
+     "seconds": 62.649,
+     "iterations": 110,
      "key_correct": true,
      "notes": []
     },
@@ -754,7 +770,9 @@
      6
     ],
     "gates_redacted": 40,
-    "seconds": 101.84,
+    "redundant_outputs": 9,
+    "key_bits_folded": 608,
+    "seconds": 111.69,
     "sids": [
      329,
      187,
@@ -776,7 +794,7 @@
     "correct_key_equivalent": true,
     "attack": {
      "status": "timeout",
-     "seconds": 120.031,
+     "seconds": 120.099,
      "iterations": 31,
      "key_correct": null,
      "notes": []
@@ -837,7 +855,9 @@
      4
     ],
     "gates_redacted": 200,
-    "seconds": 124.82,
+    "redundant_outputs": 17,
+    "key_bits_folded": 2960,
+    "seconds": 125.74,
     "sids": [
      329,
      187,
@@ -892,11 +912,11 @@
     "key_bits_logic_bound": 7040,
     "attack_key_bits": 2911,
     "correct_key_equivalent": true,
-    "bitstream_generated_and_checked": true,
+    "programmed_from_bitstream_equivalent": true,
     "attack": {
      "status": "timeout",
-     "seconds": 120.006,
-     "iterations": 11,
+     "seconds": 120.09,
+     "iterations": 12,
      "key_correct": null,
      "notes": []
     }
@@ -925,17 +945,17 @@
     "key_bits_logic_bound": 10880,
     "attack_key_bits": 4060,
     "correct_key_equivalent": true,
-    "bitstream_generated_and_checked": true,
+    "programmed_from_bitstream_equivalent": true,
     "attack": {
      "status": "timeout",
-     "seconds": 120.005,
-     "iterations": 12,
+     "seconds": 120.057,
+     "iterations": 13,
      "key_correct": null,
      "notes": []
     }
    }
   ],
-  "seconds": 856.0
+  "seconds": 871.5
  },
  {
   "benchmark": "log2_s",
@@ -971,6 +991,7 @@
    "area": "yosys",
    "efpga": "python",
    "attack": "pysat",
+   "fold_outputs": false,
    "stop_at_timeout": true,
    "fabric": {
     "K": 4,
@@ -997,7 +1018,7 @@
     "correct_key_equivalent": true,
     "attack": {
      "status": "broken",
-     "seconds": 0.178,
+     "seconds": 0.104,
      "iterations": 36,
      "key_correct": true,
      "notes": []
@@ -1018,7 +1039,9 @@
      2
     ],
     "gates_redacted": 22,
-    "seconds": 1.01,
+    "redundant_outputs": 6,
+    "key_bits_folded": 56,
+    "seconds": 1.25,
     "sids": [
      31,
      22,
@@ -1040,8 +1063,8 @@
     "correct_key_equivalent": true,
     "attack": {
      "status": "broken",
-     "seconds": 0.862,
-     "iterations": 86,
+     "seconds": 0.556,
+     "iterations": 92,
      "key_correct": true,
      "notes": []
     },
@@ -1101,7 +1124,9 @@
      1
     ],
     "gates_redacted": 98,
-    "seconds": 2.17,
+    "redundant_outputs": 12,
+    "key_bits_folded": 224,
+    "seconds": 2.06,
     "sids": [
      31,
      22,
@@ -1143,8 +1168,8 @@
     "correct_key_equivalent": true,
     "attack": {
      "status": "broken",
-     "seconds": 1.391,
-     "iterations": 111,
+     "seconds": 0.76,
+     "iterations": 98,
      "key_correct": true,
      "notes": []
     },
@@ -1214,7 +1239,9 @@
      1
     ],
     "gates_redacted": 117,
-    "seconds": 2.83,
+    "redundant_outputs": 12,
+    "key_bits_folded": 264,
+    "seconds": 2.4,
     "sids": [
      31,
      22,
@@ -1261,8 +1288,8 @@
     "correct_key_equivalent": true,
     "attack": {
      "status": "broken",
-     "seconds": 1.514,
-     "iterations": 115,
+     "seconds": 1.31,
+     "iterations": 132,
      "key_correct": true,
      "notes": []
     },
@@ -1342,7 +1369,9 @@
      1
     ],
     "gates_redacted": 132,
-    "seconds": 3.03,
+    "redundant_outputs": 12,
+    "key_bits_folded": 304,
+    "seconds": 3.12,
     "sids": [
      31,
      22,
@@ -1394,7 +1423,7 @@
     "correct_key_equivalent": true,
     "attack": {
      "status": "timeout",
-     "seconds": 120.006,
+     "seconds": 120.023,
      "iterations": 44,
      "key_correct": null,
      "notes": []
@@ -1525,7 +1554,9 @@
      1
     ],
     "gates_redacted": 227,
-    "seconds": 122.16,
+    "redundant_outputs": 22,
+    "key_bits_folded": 536,
+    "seconds": 122.66,
     "sids": [
      31,
      22,
@@ -1602,8 +1633,8 @@
     "correct_key_equivalent": true,
     "attack": {
      "status": "broken",
-     "seconds": 2.738,
-     "iterations": 167,
+     "seconds": 0.565,
+     "iterations": 155,
      "key_correct": true,
      "notes": []
     },
@@ -1623,7 +1654,9 @@
      1
     ],
     "gates_redacted": 33,
-    "seconds": 3.86,
+    "redundant_outputs": 1,
+    "key_bits_folded": 256,
+    "seconds": 1.94,
     "sids": [
      64,
      68,
@@ -1645,8 +1678,8 @@
     "correct_key_equivalent": true,
     "attack": {
      "status": "broken",
-     "seconds": 9.791,
-     "iterations": 234,
+     "seconds": 7.293,
+     "iterations": 261,
      "key_correct": true,
      "notes": []
     },
@@ -1706,7 +1739,9 @@
      1
     ],
     "gates_redacted": 135,
-    "seconds": 11.69,
+    "redundant_outputs": 3,
+    "key_bits_folded": 600,
+    "seconds": 9.61,
     "sids": [
      64,
      68,
@@ -1748,8 +1783,8 @@
     "correct_key_equivalent": true,
     "attack": {
      "status": "broken",
-     "seconds": 18.41,
-     "iterations": 299,
+     "seconds": 6.885,
+     "iterations": 252,
      "key_correct": true,
      "notes": []
     },
@@ -1819,7 +1854,9 @@
      1
     ],
     "gates_redacted": 160,
-    "seconds": 20.53,
+    "redundant_outputs": 3,
+    "key_bits_folded": 704,
+    "seconds": 9.75,
     "sids": [
      64,
      68,
@@ -1866,8 +1903,8 @@
     "correct_key_equivalent": true,
     "attack": {
      "status": "broken",
-     "seconds": 17.199,
-     "iterations": 264,
+     "seconds": 14.45,
+     "iterations": 271,
      "key_correct": true,
      "notes": []
     },
@@ -1947,7 +1984,9 @@
      1
     ],
     "gates_redacted": 188,
-    "seconds": 19.45,
+    "redundant_outputs": 6,
+    "key_bits_folded": 784,
+    "seconds": 17.19,
     "sids": [
      64,
      68,
@@ -1999,8 +2038,8 @@
     "correct_key_equivalent": true,
     "attack": {
      "status": "timeout",
-     "seconds": 120.086,
-     "iterations": 269,
+     "seconds": 120.01,
+     "iterations": 289,
      "key_correct": null,
      "notes": []
     },
@@ -2130,7 +2169,9 @@
      4
     ],
     "gates_redacted": 332,
-    "seconds": 123.48,
+    "redundant_outputs": 16,
+    "key_bits_folded": 1480,
+    "seconds": 124.6,
     "sids": [
      64,
      68,
@@ -2212,18 +2253,18 @@
      "bitstream_logic_bound": 7040,
      "attack_key_bits": 2620
     },
-    "region_area": 115.976,
-    "area": 96557.468,
-    "area_overhead_pct": 48559.25,
-    "area_overhead_logic_bound_pct": 21801.07,
+    "region_area": 116.242,
+    "area": 96557.202,
+    "area_overhead_pct": 48559.12,
+    "area_overhead_logic_bound_pct": 21800.94,
     "key_bits": 15552,
     "key_bits_logic_bound": 7040,
     "attack_key_bits": 2620,
     "correct_key_equivalent": true,
-    "bitstream_generated_and_checked": true,
+    "programmed_from_bitstream_equivalent": true,
     "attack": {
      "status": "timeout",
-     "seconds": 120.007,
+     "seconds": 120.171,
      "iterations": 21,
      "key_correct": null,
      "notes": []
@@ -2245,24 +2286,24 @@
      "bitstream_logic_bound": 7040,
      "attack_key_bits": 2756
     },
-    "region_area": 118.104,
-    "area": 67388.972,
-    "area_overhead_pct": 33860.05,
-    "area_overhead_logic_bound_pct": 21800.0,
+    "region_area": 119.434,
+    "area": 67387.642,
+    "area_overhead_pct": 33859.38,
+    "area_overhead_logic_bound_pct": 21799.33,
     "key_bits": 10880,
     "key_bits_logic_bound": 7040,
     "attack_key_bits": 2756,
     "correct_key_equivalent": true,
-    "bitstream_generated_and_checked": true,
+    "programmed_from_bitstream_equivalent": true,
     "attack": {
      "status": "timeout",
-     "seconds": 120.031,
-     "iterations": 21,
+     "seconds": 120.051,
+     "iterations": 23,
      "key_correct": null,
      "notes": []
     }
    }
   ],
-  "seconds": 552.4
+  "seconds": 538.0
  }
 ]

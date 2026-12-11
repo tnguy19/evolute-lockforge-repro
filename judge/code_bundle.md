@@ -1,5 +1,5 @@
 # Code bundle for the LLM-B judge (code + complete execution logs only)
-Files included: evolute/__init__.py, evolute/__main__.py, evolute/area.py, evolute/backends.py, evolute/cnf.py, evolute/efpga.py, evolute/equiv.py, evolute/io.py, evolute/lut.py, evolute/netlist.py, evolute/pipeline.py, evolute/sat_attack.py, evolute/selection.py, evolute/splitter.py, scripts/ablation_selection.py, scripts/gen_scaled_benchmarks.py, scripts/make_judge_bundle.py, scripts/make_tables.py, scripts/run_all.sh, requirements.txt, tests/conftest.py, tests/test_attack_efpga.py, tests/test_lut_redaction.py, tests/test_netlist_io.py, tests/test_pipeline.py, tests/test_selection.py, tests/test_splitter.py
+Files included: evolute/__init__.py, evolute/__main__.py, evolute/area.py, evolute/backends.py, evolute/cnf.py, evolute/efpga.py, evolute/equiv.py, evolute/io.py, evolute/lut.py, evolute/netlist.py, evolute/pipeline.py, evolute/sat_attack.py, evolute/selection.py, evolute/splitter.py, scripts/ablation_selection.py, scripts/gen_scaled_benchmarks.py, scripts/make_judge_bundle.py, scripts/make_tables.py, scripts/run_all.sh, requirements.txt, tests/conftest.py, tests/test_attack_efpga.py, tests/test_backends.py, tests/test_lut_redaction.py, tests/test_netlist_io.py, tests/test_pipeline.py, tests/test_selection.py, tests/test_splitter.py
 Data files in the repository but not inlined (binary/large): benchmarks/epfl/*.aig (EPFL suite, lsils/benchmarks); benchmarks/scaled/*.aig + .v (generated); benchmarks/iscas/c17.bench; pdk/NangateOpenCellLibrary_typical.lib (+ SHA256SUMS); results/*.json (raw results); results/fig6_arbiter_s.png
 
 ## FILE: evolute/__init__.py
@@ -41,6 +41,7 @@ def main(argv=None):
     r.add_argument("--k", type=int, default=25); r.add_argument("--w-ckt", type=float, default=0.5)
     r.add_argument("--max-inputs", type=int, default=8); r.add_argument("--strategy", default="rocgc")
     r.add_argument("--out", required=True); r.add_argument("--key-out")
+    r.add_argument("--fold-outputs", action="store_true", help="BUF/NOT for outputs with a duplicate table")
     a = sp.add_parser("attack"); a.add_argument("locked"); a.add_argument("oracle")
     a.add_argument("--timeout", type=float, default=60)
     t = sp.add_parser("table2"); t.add_argument("bench", nargs="+")
@@ -50,6 +51,7 @@ def main(argv=None):
     t.add_argument("--efpga", default="python"); t.add_argument("--attack", default="pysat")
     t.add_argument("--strategy", default="rocgc"); t.add_argument("--max-inputs", type=int, default=8)
     t.add_argument("--w-ckt", type=float, default=0.5); t.add_argument("--no-stop", action="store_true")
+    t.add_argument("--fold-outputs", action="store_true")
     t.add_argument("--out", required=True)
     args = ap.parse_args(argv)
 
@@ -65,7 +67,7 @@ def main(argv=None):
             ap.error(f"--iter {args.iter}: the splitter stops at iter{len(parts) - 1} for this circuit")
         sel = select(c, parts[args.iter], args.k, w_ckt=args.w_ckt, max_inputs=args.max_inputs,
                      strategy=args.strategy)
-        red = redact(c, parts[args.iter], sel.sids)
+        red = redact(c, parts[args.iter], sel.sids, fold_outputs=args.fold_outputs)
         (write_verilog if args.out.endswith(".v") else write_bench)(red.circuit, args.out)
         key = "".join(str(red.key[k]) for k in red.circuit.key_inputs)
         Path(args.key_out or args.out + ".key").write_text(key + "\n")
@@ -77,7 +79,7 @@ def main(argv=None):
         res = sat_attack(L, oracle_from_circuit(O), timeout=args.timeout, verify_with=O)
         print(json.dumps(res.as_dict()))
     elif args.cmd == "table2":
-        cfg = Config(iterations=args.iters, ks=args.ks, timeout=args.timeout, area=args.area, efpga=args.efpga,
+        cfg = Config(fold_outputs=args.fold_outputs, iterations=args.iters, ks=args.ks, timeout=args.timeout, area=args.area, efpga=args.efpga,
                      attack=args.attack, strategy=args.strategy, max_inputs=args.max_inputs, w_ckt=args.w_ckt,
                      stop_at_timeout=not args.no_stop)
         out = []
@@ -138,6 +140,10 @@ LIB_URL = ("https://raw.githubusercontent.com/The-OpenROAD-Project/OpenROAD-flow
 
 
 def unit_area(c: Circuit) -> float:
+    """Sum of Nangate45 X1 cell areas.  Gates that reach no output are removed first
+    (synthesis would delete them too)."""
+    c = c.copy()
+    c.remove_dangling()
     a = 0.0
     two = {"AND": "AND2", "OR": "OR2", "NAND": "NAND2", "NOR": "NOR2", "XOR": "XOR2", "XNOR": "XNOR2"}
     for g in c.gates.values():
@@ -154,12 +160,33 @@ def unit_area(c: Circuit) -> float:
     return a
 
 
+def _sha256(path: Path) -> str:
+    import hashlib
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _expected_sha(path: Path) -> str | None:
+    sums = path.parent / "SHA256SUMS"
+    if not sums.exists():
+        return None
+    for line in sums.read_text().splitlines():
+        parts = line.split()
+        if len(parts) == 2 and parts[1] == path.name:
+            return parts[0]
+    return None
+
+
 def ensure_liberty(path: Path = DEFAULT_LIB) -> Path:
-    if path.exists():
-        return path
-    path.parent.mkdir(parents=True, exist_ok=True)
-    import urllib.request
-    urllib.request.urlretrieve(LIB_URL, path)
+    """Return the Liberty file, downloading it if missing, and check it against
+    pdk/SHA256SUMS when that file lists it (a mismatch raises, so area numbers are
+    always computed with the recorded library)."""
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        import urllib.request
+        urllib.request.urlretrieve(LIB_URL, path)
+    want = _expected_sha(path)
+    if want and _sha256(path) != want:
+        raise RuntimeError(f"{path} does not match pdk/SHA256SUMS (expected {want})")
     return path
 
 
@@ -264,8 +291,13 @@ def _openfpga(circuit: Circuit, region, params: FabricParams, attack_netlist: bo
         write_bench(sub, f)
         out = subprocess.run(cmd.split() + [str(f)], capture_output=True, text=True, check=True).stdout
     j = json.loads(out.strip().splitlines()[-1])
-    return EFPGAResult(j["luts"], j["clbs"], int(j["grid"]), j["ios"], j["area"], j["routing_share"],
-                       j["bitstream_bits"])
+    grid = int(j["grid"])
+    # An external compiler reports one implemented fabric; it is both the IO-bound and the
+    # logic-bound figure (the pipeline's headline overhead reads the *_logic fields).
+    return EFPGAResult(j["luts"], j["clbs"], grid, j["ios"], j["area"], j["routing_share"],
+                       j["bitstream_bits"], grid_logic=int(j.get("grid_logic", grid)),
+                       area_logic=float(j.get("area_logic", j["area"])),
+                       bitstream_logic=int(j.get("bitstream_logic", j["bitstream_bits"])))
 
 
 EFPGA = {"python": build_fabric, "openfpga": _openfpga}
@@ -407,6 +439,87 @@ def encode(c: Circuit, cnf: CNF, varmap: Dict[str, int], order=None,
         gate_clauses(cnf, g.op, o, ins)
         v[n] = o
     return v
+
+
+def encode_simplified(c: Circuit, cnf: CNF, lits: Dict[str, int], const: Dict[str, int], order, gates: set):
+    """Encode ``gates`` with forward constant propagation.
+
+    ``lits`` maps already-encoded nets to CNF literals (negative literals allowed),
+    ``const`` maps nets with a known 0/1 value.  Gates whose output is decided by
+    constants are not encoded at all (stored in ``const``), and gates that reduce
+    to a single input (AND(1, x), MUX with a constant select, NOT, BUF, ...) become
+    aliases (possibly negated) of that input instead of new variables.  Used by the
+    SAT attack for each DIP, where every key-independent net is a constant: the LUT
+    MUX trees driven by primary-input selects collapse to the addressed key bit.
+    """
+    for n in order:
+        if n not in gates or n in lits or n in const:
+            continue
+        g = c.gates[n]
+        op = g.op
+        ins = [(const[f], None) if f in const else (None, lits[f]) for f in g.fanins]
+        cv = [v for v, _ in ins if v is not None]
+        lv = [l for v, l in ins if v is None]
+        if op == "CONST0" or op == "CONST1":
+            const[n] = int(op == "CONST1"); continue
+        if op in ("BUF", "NOT"):
+            inv = op == "NOT"
+            if cv:
+                const[n] = cv[0] ^ inv
+            else:
+                lits[n] = -lv[0] if inv else lv[0]
+            continue
+        if op in ("AND", "NAND", "OR", "NOR"):
+            dom = 0 if op in ("AND", "NAND") else 1          # dominating constant
+            neg = op in ("NAND", "NOR")
+            if dom in cv:
+                const[n] = dom ^ neg; continue
+            lv = list(dict.fromkeys(lv))
+            if not lv:
+                const[n] = (1 - dom) ^ neg; continue
+            if len(lv) == 1:
+                lits[n] = -lv[0] if neg else lv[0]; continue
+            if any(-l in lv for l in lv):                   # x & ~x
+                const[n] = dom ^ neg; continue
+            o = cnf.new()
+            gate_clauses(cnf, "AND" if dom == 0 else "OR", o, lv)
+            lits[n] = -o if neg else o
+            continue
+        if op in ("XOR", "XNOR"):
+            p = (sum(cv) & 1) ^ (op == "XNOR")
+            if not lv:
+                const[n] = p; continue
+            if len(lv) == 1:
+                lits[n] = -lv[0] if p else lv[0]; continue
+            o = cnf.new()
+            gate_clauses(cnf, "XOR", o, lv)
+            lits[n] = -o if p else o
+            continue
+        if op == "MUX":
+            (sc, sl), (ac, al), (bc, bl) = ins
+            if sc is not None:
+                v, l = (bc, bl) if sc else (ac, al)
+                if v is not None:
+                    const[n] = v
+                else:
+                    lits[n] = l
+                continue
+            if ac is not None and bc is not None:
+                if ac == bc:
+                    const[n] = ac
+                else:
+                    lits[n] = sl if bc else -sl
+                continue
+            if ac is None and bc is None and al == bl:
+                lits[n] = al; continue
+            a = al if ac is None else cnf.const(bool(ac))
+            b = bl if bc is None else cnf.const(bool(bc))
+            o = cnf.new()
+            gate_clauses(cnf, "MUX", o, [sl, a, b])
+            lits[n] = o
+            continue
+        raise ValueError(op)
+    return lits, const
 ```
 
 ## FILE: evolute/efpga.py
@@ -637,6 +750,47 @@ def decode_lut_bits(bitstream: List[int], n_luts: int, p: FabricParams) -> List[
         base = (i // p.N) * bits_clb + (i % p.N) * (2 ** p.K + 1)
         out.append(bitstream[base: base + 2 ** p.K])
     return out
+
+
+def program_from_bitstream(res: "EFPGAResult", p: FabricParams, bitstream: List[int] | None = None) -> Dict[str, int]:
+    """Decode a configuration bitstream into the key of the attack netlist, i.e. program
+    the fabric from the stream alone (no access to ``res.attack_key``).
+
+    Field mapping (see ``generate_bitstream``): LUT bits -> the LUT's MUX-tree keys; each
+    connection-box field holds the source index in its low ``log2(sel_width)`` bits (the
+    netlist models the CB as a sel_width:1 mux, the physical field is
+    ceil(log2(Fc*W+N)) bits wide, so the upper bits must be 0); output-switch selects sit
+    at the start of the IO frames.  Unused fields must be 0.  Raises ValueError on a stream
+    that violates this layout."""
+    bs = res.bitstream if bitstream is None else bitstream
+    _, _, _, bits_clb, bits_io = fabric_area(p)
+    if len(bs) != res.grid * res.grid * bits_clb + 4 * res.grid * bits_io:
+        raise ValueError("bitstream length does not match the fabric")
+    cb_bits = math.ceil(math.log2(int(p.W * p.Fc) + p.N))
+    sb = int(math.log2(p.sel_width))
+    key: Dict[str, int] = {}
+    luts = res.layout["luts"]
+    for i, l in enumerate(luts):
+        clb, slot = divmod(i, p.N)
+        base = clb * bits_clb + slot * (2 ** p.K + 1)
+        for k, b in zip(l["lut_bits"], bs[base: base + 2 ** p.K]):
+            key[k] = b
+        cb0 = clb * bits_clb + p.N * (2 ** p.K + 1) + slot * p.K * cb_bits
+        for j, sels in enumerate(l["pin_selects"]):
+            field_ = bs[cb0 + j * cb_bits: cb0 + (j + 1) * cb_bits]
+            if any(field_[sb:]):
+                raise ValueError(f"CB field of LUT {i} pin {j} selects a track the model does not have")
+            for k, b in zip(sels, field_[:sb]):
+                key[k] = b
+    io0 = res.grid * res.grid * bits_clb
+    pos = io0
+    for sels in res.layout["outputs"]:
+        for k in sels:
+            key[k] = bs[pos]
+            pos += 1
+    if set(key) != set(res.attack_key):
+        raise ValueError("bitstream does not cover every configuration bit of the netlist")
+    return key
 
 
 def _attack_netlist(c, region, luts, rin, rout, p: FabricParams, key_prefix):
@@ -1164,9 +1318,11 @@ def lut_support(circuit: Circuit, sub: SubCircuit, part: Partition | None = None
     return support, trace
 
 
-def truth_table(circuit: Circuit, sub: SubCircuit, out: str, support=None) -> List[int]:
-    """Truth table of output ``out`` of ``sub`` over its LUT support (index = sum s_i 2^i)."""
-    support, trace = lut_support(circuit, sub) if support is None else support
+def truth_table(circuit: Circuit, sub: SubCircuit, out: str, support=None, part=None) -> List[int]:
+    """Truth table of output ``out`` of ``sub`` over its LUT support (index = sum s_i 2^i).
+    Pass ``part`` (or a precomputed ``support``) so the support is traced exactly as
+    ``redact`` traces it."""
+    support, trace = lut_support(circuit, sub, part) if support is None else support
     words, nbits = exhaustive_words(support)
     order = [g for g in circuit.topo_order() if g in sub.gates]
     mask0 = (1 << nbits) - 1
@@ -1191,10 +1347,16 @@ class Redacted:
         return len(self.key)
 
 
-def redact(circuit: Circuit, part: Partition, sids: List[int], key_prefix: str = "keyinput") -> Redacted:
+def redact(circuit: Circuit, part: Partition, sids: List[int], key_prefix: str = "keyinput",
+           fold_outputs: bool = False) -> Redacted:
     """Replace every selected sub-circuit by one MUX-tree LUT per output port.
 
-    key length for a sub-circuit with n (support) inputs and m outputs = m * 2^n."""
+    key length for a sub-circuit with n (support) inputs and m outputs = m * 2^n
+    (the paper's formula, default).  An output whose truth table equals another output's
+    table, or its complement, is *redundant* (e.g. a sub-circuit exporting both d and NOT d).
+    Redundant outputs are always counted in ``luts[i]['redundant_outputs']``; with
+    ``fold_outputs=True`` they are rebuilt as BUF/NOT of the first LUT instead of
+    getting their own LUT, which shortens the key but exposes that relation in the netlist."""
     c = circuit.copy(circuit.name + f"_evolute_it{part.iteration}_k{len(sids)}")
     key: Dict[str, int] = {}
     luts = []
@@ -1205,7 +1367,20 @@ def redact(circuit: Circuit, part: Partition, sids: List[int], key_prefix: str =
         tts = {o: truth_table(circuit, sub, o, sup) for o in sub.outputs}
         for g in sub.gates:                  # remove the original cone
             del c.gates[g]
+        seen: Dict[tuple, tuple] = {}        # truth table -> (output that owns the LUT, inverted?)
+        redundant, folded, owned = 0, 0, []
         for o in sub.outputs:
+            t = tuple(tts[o])
+            if t in seen:
+                redundant += 1
+                if fold_outputs:
+                    src, inv = seen[t]
+                    c.add_gate(o, "NOT" if inv else "BUF", [src])
+                    folded += 1
+                    continue
+            else:
+                seen[t] = (o, 0)
+                seen.setdefault(tuple(1 - b for b in t), (o, 1))
             knames = []
             for bit in tts[o]:
                 kn = f"{key_prefix}{kid}"
@@ -1214,9 +1389,13 @@ def redact(circuit: Circuit, part: Partition, sids: List[int], key_prefix: str =
                 key[kn] = bit
                 knames.append(kn)
             mux_tree(c, o, list(sup[0]), knames, prefix=f"lut{sid}_{o}")
-        luts.append({"sid": sid, "inputs": len(sup[0]), "ports_in": len(sub.inputs), "outputs": len(sub.outputs),
-                     "gates_removed": sub.size, "key_bits": len(sub.outputs) << len(sup[0]),
-                     "selects": list(sup[0]), "outs": list(sub.outputs)})
+            owned.append(o)
+        m = len(sub.outputs) - folded
+        luts.append({"sid": sid, "inputs": len(sup[0]), "ports_in": len(sub.inputs), "outputs": m,
+                     "outputs_total": len(sub.outputs), "redundant_outputs": redundant,
+                     "gates_removed": sub.size, "key_bits": m << len(sup[0]),
+                     "selects": list(sup[0]),
+                     "outs": owned})
     c.check()
     return Redacted(c, key, luts)
 
@@ -1461,7 +1640,7 @@ from .lut import effective_key_bits, redact
 from .netlist import Circuit
 from .sat_attack import apply_key
 from .selection import select
-from .splitter import Partition, split, verify_structure, reassemble
+from .splitter import Partition, split, verify_structure, reassemble, reassembly_isomorphic
 
 
 @dataclass
@@ -1475,6 +1654,7 @@ class Config:
     area: str = "yosys"           # unit | yosys | command
     efpga: str = "python"         # python | openfpga
     attack: str = "pysat"         # pysat | command
+    fold_outputs: bool = False    # True: redundant outputs (same/complement table) become BUF/NOT
     stop_at_timeout: bool = True  # like the paper: stop increasing k once a TO is met
     fabric: FabricParams = field(default_factory=FabricParams)
     seed: int = 0
@@ -1485,7 +1665,9 @@ def prepare(circuit: Circuit, cfg: Config) -> List[Partition]:
     parts = split(circuit, max(cfg.iterations))
     for p in parts[1:]:
         verify_structure(circuit, p)
-        assert sim_equivalent(reassemble(circuit, p), circuit, 1024), "split/merge changed the function"
+        top = reassemble(circuit, p)
+        assert reassembly_isomorphic(circuit, p, top), "reassembled netlist differs from the original"
+        assert sim_equivalent(top, circuit, 1024), "split/merge changed the function"
     return parts
 
 
@@ -1506,7 +1688,7 @@ def redaction_point(circuit: Circuit, part: Partition, k: int, cfg: Config, base
     """
     t0 = time.time()
     sel = select(circuit, part, k, w_ckt=cfg.w_ckt, max_inputs=cfg.max_inputs, strategy=cfg.strategy, seed=cfg.seed)
-    red = redact(circuit, part, sel.sids)
+    red = redact(circuit, part, sel.sids, fold_outputs=cfg.fold_outputs)
     region = set().union(*[part.subs[s].gates for s in sel.sids]) if sel.sids else set()
     rin, rout = region_ports(circuit, region)
     unlocked = apply_key(red.circuit, red.key)
@@ -1525,7 +1707,9 @@ def redaction_point(circuit: Circuit, part: Partition, k: int, cfg: Config, base
             "area_overhead_keystore_pct": _overhead(a + red.key_bits * NANGATE45["LATCH"], base_area),
             "correct_key_equivalent": bool(ok), "attack": att.as_dict(), "adjacent_pairs_selected": adj,
             "lut_inputs": [l["inputs"] for l in red.luts], "lut_outputs": [l["outputs"] for l in red.luts],
-            "gates_redacted": len(region), "seconds": round(time.time() - t0, 2), "sids": sids}
+            "gates_redacted": len(region),
+            "redundant_outputs": sum(l["redundant_outputs"] for l in red.luts),
+            "key_bits_folded": sum((l["outputs_total"] - l["redundant_outputs"]) << l["inputs"] for l in red.luts), "seconds": round(time.time() - t0, 2), "sids": sids}
 
 
 def efpga_point(circuit: Circuit, part: Partition, sids: List[int], cfg: Config, base_area: float,
@@ -1549,12 +1733,13 @@ def efpga_point(circuit: Circuit, part: Partition, sids: List[int], cfg: Config,
            "attack_key_bits": len(res.attack_key)}
     if run_attack and res.attack_circuit is not None:
         ok = region_equivalent(apply_key(res.attack_circuit, res.attack_key), circuit, rin, rout)
-        from .efpga import decode_lut_bits
+        from .efpga import program_from_bitstream
+        # program the fabric from the emitted bitstream alone and check the function
+        prog = program_from_bitstream(res, cfg.fabric)
         bs_ok = (len(res.bitstream) == res.bitstream_bits and
-                 decode_lut_bits(res.bitstream, res.luts, cfg.fabric) ==
-                 [[res.attack_key[k] for k in l["lut_bits"]] for l in res.layout["luts"]])
+                 region_equivalent(apply_key(res.attack_circuit, prog), circuit, rin, rout))
         out["correct_key_equivalent"] = bool(ok)
-        out["bitstream_generated_and_checked"] = bool(bs_ok)
+        out["programmed_from_bitstream_equivalent"] = bool(bs_ok)
         out["attack"] = backends.ATTACKS[cfg.attack](res.attack_circuit, circuit, cfg.timeout,
                                                      correct_key=res.attack_key).as_dict()
     return out
@@ -1587,7 +1772,8 @@ def run_benchmark(name: str, circuit: Circuit, cfg: Config, log=print) -> Dict:
             at = r["attack"]
             log(f"[{name}] iter{it} k={r['k']:>3} |k|={r['key_bits']:>6} (eff>={r['effective_key_bits']}) "
                 f"a%={r['area_overhead_pct']:>7} a%unit={r['area_overhead_unit_pct']:>7} "
-                f"a%+keystore={r['area_overhead_keystore_pct']:>7} t={at['seconds']:>8}s {at['status']} "
+                f"a%+keystore={r['area_overhead_keystore_pct']:>7} gates={r['gates_redacted']} "
+                f"redundant_outs={r['redundant_outputs']} t={at['seconds']:>8}s {at['status']} "
                 f"DIPs={at['iterations']} key_ok={at['key_correct']} correct_key_eq={r['correct_key_equivalent']}")
             if r["k"] < k:
                 n_elig = r["k"]
@@ -1601,7 +1787,7 @@ def run_benchmark(name: str, circuit: Circuit, cfg: Config, log=print) -> Dict:
                 f"bits={e['key_bits']} | logic-bound grid={e['fabric']['grid_logic_bound']} "
                 f"a%={e['area_overhead_logic_bound_pct']} bits={e['key_bits_logic_bound']} | attacked key="
                 f"{e['attack_key_bits']} t={ea.get('seconds')}s {ea.get('status')} DIPs={ea.get('iterations')} "
-                f"correct_key_eq={e.get('correct_key_equivalent')} bitstream_ok={e.get('bitstream_generated_and_checked')} "
+                f"correct_key_eq={e.get('correct_key_equivalent')} from_bitstream_ok={e.get('programmed_from_bitstream_equivalent')} "
                 f"key_ok={ea.get('key_correct')}")
     rec["seconds"] = round(time.time() - t0, 1)
     return rec
@@ -1622,10 +1808,13 @@ a functional (unlocked) chip used as an input/output oracle.
 Implementation notes
 --------------------
 * Only the transitive fan-out of the key inputs ("key cone") is duplicated in
-  the miter; the key-independent logic is shared.  For each distinguishing
-  input pattern (DIP) the key-independent nets are constant-propagated by
-  simulation, so each DIP adds only two copies of the key cone.  This is an
-  exact optimisation: it does not change the set of keys that survive.
+  the miter; the key-independent logic is shared.
+* For each distinguishing input pattern (DIP) the key-independent nets are
+  constants (simulation) and these constants are propagated *forward* through the
+  key cone (``cnf.encode_simplified``): LUT MUX trees whose selects are decided
+  collapse to the addressed key bit, decided gates vanish.  Each DIP therefore
+  adds only the part of the two key-cone copies that still depends on the key.
+  Both optimisations are exact: they do not change the set of surviving keys.
 * The solver is interrupted after ``timeout`` seconds (EvoLUTe used 24 h on a
   32-core Xeon; this is configurable and recorded in every result).
 """
@@ -1638,7 +1827,7 @@ from typing import Callable, Dict, List, Optional
 
 from pysat.solvers import Solver
 
-from .cnf import CNF, encode
+from .cnf import CNF, encode, encode_simplified
 from .netlist import Circuit
 
 
@@ -1747,15 +1936,19 @@ def sat_attack(locked: Circuit, oracle: Callable[[Dict[str, int]], List[int]], t
             x = {n: int(X[n] in mv) for n in locked.inputs}
             y = oracle(x)
             it += 1
-            # constant-propagate key-independent logic for this DIP
+            # constant-propagate this DIP: key-independent nets are constants, and the
+            # constants are propagated forward through the key cone (encode_simplified)
             vals = locked.simulate({**x, **{k: 0 for k in locked.key_inputs}}, 1, order)
-            const_of = (lambda n: vals[n] if n not in kc and n in vals else None)
+            base_const = {n: v & 1 for n, v in vals.items() if n not in kc and n not in K1}
             for K in (K1, K2):
-                vm = dict(K)
-                encode(locked, cnf, vm, kc_order, gates=kc, const_of=const_of)
+                lits, const = encode_simplified(locked, cnf, dict(K), dict(base_const), kc_order, kc)
                 for i in out_idx:
                     o = locked.outputs[i]
-                    cnf.add([vm[o] if y[i] else -vm[o]])
+                    if o in const:
+                        if const[o] != y[i]:
+                            raise AssertionError("constant propagation contradicts the oracle")
+                        continue
+                    cnf.add([lits[o] if y[i] else -lits[o]])
             # new clauses only (cnf.top keeps growing; pysat accepts new vars)
             for cl in cnf.clauses:
                 s.add_clause(cl)
@@ -1946,7 +2139,10 @@ def select(circuit: Circuit, part: Partition, k: int, **kw) -> Selection:
 ``iter j`` : every sub-circuit of ``iter j-1`` that is not yet processed is merged
              with the adjacent, still unprocessed sub-circuit of *minimum connection
              category* (``GetMinConnectCate``); both are then marked processed, so each
-             sub-circuit is touched at most once per iteration -> O(n) per iteration.
+             sub-circuit is touched at most once per iteration (the paper's O(n) counts
+             these visits).  Each visit also scores its candidate partners with
+             ``_merged_ports`` (O(|a|+|b|) ports), so the real cost per iteration is
+             O(sum over sub-circuits of degree x size), near-linear on these netlists.
 ``iterN``  : the whole IP is one sub-circuit (= eFPGA-style coarse redaction).
 
 After every iteration the boundary nodes are (re)defined (Alg. 1 l.10-16): a
@@ -2101,7 +2297,8 @@ def split_iteration(circuit: Circuit, prev: Partition) -> Partition:
     ``rank[a]``) or every other successor of ``a`` ranks after ``b`` (merged node
     takes ``rank[b]``).  Either condition implies there is no second path
     ``a -> x -> ... -> b`` and keeps the ranking valid, so each candidate costs
-    O(degree) and an iteration stays O(n) as stated in the paper.
+    O(degree) for the loop check; port counting adds O(|a|+|b|) per candidate (see
+    the module docstring: O(n) visits, not O(n) work).
     """
     topo = {n: i for i, n in enumerate(circuit.topo_order())}
     fo = circuit.fanouts()
@@ -2238,46 +2435,128 @@ def reassemble(circuit: Circuit, part: Partition) -> Circuit:
             top.add_gate(o, "BUF", [local[o]])
     top.check()
     return top
+
+
+def reassembly_isomorphic(circuit: Circuit, part: Partition, top: Circuit | None = None) -> bool:
+    """Formal (structural) proof that ``reassemble`` preserves the design: after removing
+    the port buffers and mapping every instance net ``sc<id>__g`` back to ``g``, the
+    top-level netlist must contain exactly the original gates with the same op and the
+    same fan-ins.  Identical netlists are trivially equivalent, so this holds for every
+    level of every benchmark, with no SAT budget (a miter on a multiplier may not finish)."""
+    top = top or reassemble(circuit, part)
+    alias = {}
+    for n, g in top.gates.items():
+        if n.startswith("sc") and "__" in n:
+            alias[n] = n.split("__", 1)[1]
+    seen = set()
+    for n, g in top.gates.items():
+        if n in alias:
+            orig = alias[n]
+            og = circuit.gates.get(orig)
+            if og is None or og.op != g.op or tuple(alias.get(f, f) for f in g.fanins) != tuple(og.fanins):
+                return False
+            if part.owner[orig] != int(n[2:].split("__", 1)[0]):
+                return False
+            seen.add(orig)
+        else:                                   # port buffer: out-port wire -> instance net
+            if g.op != "BUF" or len(g.fanins) != 1 or alias.get(g.fanins[0]) != n:
+                return False
+    return seen == set(circuit.gates)
 ```
 
 ## FILE: scripts/ablation_selection.py
 
 ```python
-"""Ablation of the selection step (RoCGC + Eq. 1 vs score-only vs random), iter1.
+"""Ablation of the selection step at an EQUAL KEY BUDGET (RoCGC + Eq. 1 vs score-only vs random).
 
-usage: python scripts/ablation_selection.py --k 25 --timeout 60 --out results/ablation_selection.json BENCH...
+Round-2 review: the first ablation compared strategies at equal k, so the key lengths
+differed (424..632 bits), each point ran once, and four jobs shared the CPU.  Here:
+
+* every strategy walks its own ranked list and keeps adding sub-circuits until the
+  key reaches ``--budget`` bits (the last pick may overshoot; the actual bits are logged);
+* deterministic strategies (rocgc, score) are attacked ``--repeats`` times and the
+  median time is reported; random selection uses ``--seeds`` different seeds;
+* everything runs in ONE process, serially (run nothing else in parallel).
+
+usage: python scripts/ablation_selection.py --budget 512 --timeout 120 --out results/ablation_selection.json BENCH...
 """
 import argparse
 import json
+import statistics
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from evolute import backends  # noqa: E402
-from evolute.pipeline import Config, redaction_point  # noqa: E402
+from evolute.lut import lut_support, redact  # noqa: E402
+from evolute.selection import ranked_candidates  # noqa: E402
 from evolute.splitter import split  # noqa: E402
 
 ap = argparse.ArgumentParser()
 ap.add_argument("bench", nargs="+")
-ap.add_argument("--k", type=int, default=25)
+ap.add_argument("--budget", type=int, default=512)
 ap.add_argument("--iter", type=int, default=1)
-ap.add_argument("--timeout", type=float, default=60)
+ap.add_argument("--timeout", type=float, default=120)
+ap.add_argument("--repeats", type=int, default=2)
+ap.add_argument("--seeds", type=int, nargs="+", default=[1, 2, 3, 4])
 ap.add_argument("--out", required=True)
 a = ap.parse_args()
+
+
+def pick(c, part, strategy, seed):
+    sel = ranked_candidates(c, part, strategy=strategy, seed=seed)
+    sids, bits = [], 0
+    for s in sel.ranked:
+        if bits >= a.budget:
+            break
+        sub = part.subs[s]
+        bits += len(sub.outputs) << len(lut_support(c, sub, part)[0])
+        sids.append(s)
+    return sids
+
+
 rows = []
 for b in a.bench:
     c = backends.load_benchmark(b)
     part = split(c, a.iter)[a.iter]
-    base = backends.get_area("unit")(c)
-    for strat, seed in (("rocgc", 0), ("score", 0), ("random", 1), ("random", 2), ("random", 3)):
-        cfg = Config(timeout=a.timeout, area="unit", strategy=strat, seed=seed)
-        r = redaction_point(c, part, a.k, cfg, base)
-        row = {"benchmark": Path(b).stem, "strategy": strat, "seed": seed, "k": r["k"], "key_bits": r["key_bits"],
-               "adjacent_pairs_selected": r["adjacent_pairs_selected"], "attack": r["attack"],
-               "area_overhead_pct": r["area_overhead_pct"]}
+    edges = set(part.edges(c))
+    runs = [("rocgc", 0, r) for r in range(a.repeats)] + [("score", 0, r) for r in range(a.repeats)] + \
+           [("random", s, 0) for s in a.seeds]
+    for strat, seed, rep in runs:
+        sids = pick(c, part, strat, seed)
+        red = redact(c, part, sids)
+        adj = sum(1 for i, x in enumerate(sids) for y in sids[i + 1:] if (x, y) in edges or (y, x) in edges)
+        t = time.time()
+        att = backends.ATTACKS["pysat"](red.circuit, c, a.timeout, correct_key=red.key)
+        row = {"benchmark": Path(b).stem, "strategy": strat, "seed": seed, "repeat": rep, "k": len(sids),
+               "key_bits": red.key_bits, "gates_redacted": sum(part.subs[s].size for s in sids),
+               "adjacent_pairs_selected": adj, "attack": att.as_dict()}
         rows.append(row)
         print(json.dumps(row), flush=True)
-Path(a.out).write_text(json.dumps(rows, indent=1))
+        Path(a.out).write_text(json.dumps({"budget": a.budget, "iter": a.iter, "timeout": a.timeout, "rows": rows},
+                                          indent=1))
+
+
+def summary(rows):
+    out = []
+    for bench in dict.fromkeys(r["benchmark"] for r in rows):
+        for strat in ("rocgc", "score", "random"):
+            rs = [r for r in rows if r["benchmark"] == bench and r["strategy"] == strat]
+            t = [r["attack"]["seconds"] if r["attack"]["status"] == "broken" else float("inf") for r in rs]
+            out.append({"benchmark": bench, "strategy": strat, "runs": len(rs),
+                        "key_bits": sorted({r["key_bits"] for r in rs}),
+                        "k": sorted({r["k"] for r in rs}),
+                        "adjacent_pairs": sorted({r["adjacent_pairs_selected"] for r in rs}),
+                        "broken": sum(r["attack"]["status"] == "broken" for r in rs),
+                        "median_seconds": statistics.median(t), "dips": [r["attack"]["iterations"] for r in rs]})
+    return out
+
+
+res = {"budget": a.budget, "iter": a.iter, "timeout": a.timeout, "rows": rows, "summary": summary(rows)}
+Path(a.out).write_text(json.dumps(res, indent=1, default=str))
+for s in res["summary"]:
+    print(json.dumps(s, default=str))
 ```
 
 ## FILE: scripts/gen_scaled_benchmarks.py
@@ -2463,55 +2742,101 @@ def table(recs):
                          f"{e['key_bits']} (logic-bound {e.get('key_bits_logic_bound')}; attacked {e.get('attack_key_bits')}) | "
                          f"- | {fmt_t(a) if a['status'] != 'n/a' else 'n/a'} | {a['iterations']} | "
                          f"{a['key_correct'] if a.get('status') == 'broken' else '-'} | {e.get('correct_key_equivalent')} "
-                         f"(bitstream ok: {e.get('bitstream_generated_and_checked')}) |")
+                         f"(programmed from bitstream ok: {e.get('programmed_from_bitstream_equivalent')}) |")
     return "\n".join(lines) + "\n"
 
 
 def summary(recs):
-    """One row per benchmark & iteration: LUTs needed to reach timeout, a% there, vs eFPGA."""
-    rows = ["| benchmark | iter | timeout (s) | LUTs at first TO | a% LUT | a% LUT +key storage | ‖k‖ LUT | "
-            "a% eFPGA (IO-bound / logic-bound) | eFPGA bitstream |",
-            "|---|---|---|---|---|---|---|---|---|"]
+    """One row per benchmark & iteration: LUTs needed to reach timeout, a% there, vs eFPGA.
+    Every row carries the back-end a% *and* the deterministic unit-model a%, so rows that use
+    different back-ends (Yosys for the scaled set, unit for full EPFL) can be compared."""
+    rows = ["| benchmark | iter | area back-end | timeout (s) | LUTs at first TO | gates redacted | a% LUT | "
+            "a% LUT (unit) | a% LUT +key storage | ‖k‖ LUT (redundant outputs) | "
+            "a% eFPGA (IO-bound / logic-bound, storage incl.) | eFPGA bitstream |",
+            "|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for rec in recs:
         for it in sorted({p["iteration"] for p in rec["points"]}):
             pts = [p for p in rec["points"] if p["iteration"] == it]
             to = next((p for p in pts if p["attack"]["status"] == "timeout"), None)
             last = to or pts[-1]
             e = next((e for e in rec["efpga"] if e["iteration"] == it), None)
-            rows.append(f"| {rec['benchmark']} | {it} | {rec['config']['timeout']} | "
-                        f"{last['k'] if to else '>' + str(last['k'])} | {last['area_overhead_pct']} | "
-                        f"{last.get('area_overhead_keystore_pct')} | {last['key_bits']} | "
+            rows.append(f"| {rec['benchmark']} | {it} | {rec['config']['area']} | {rec['config']['timeout']} | "
+                        f"{last['k'] if to else '>' + str(last['k'])} | {last.get('gates_redacted', '-')} | "
+                        f"{last['area_overhead_pct']} | {last.get('area_overhead_unit_pct')} | "
+                        f"{last.get('area_overhead_keystore_pct')} | {last['key_bits']} "
+                        f"({last.get('redundant_outputs', '-')}) | "
                         f"{(str(e['area_overhead_pct']) + ' / ' + str(e.get('area_overhead_logic_bound_pct'))) if e else '-'} | "
                         f"{e['key_bits'] if e else '-'} |")
     return "\n".join(rows) + "\n"
 
 
 def growth_fit(rec):
-    """Fit SAT time vs #LUTs on the broken points: quadratic t = a k^2 and exponential
-    t = a e^{bk} (paper: 'somewhere between quadratic and exponential').  Reports R^2 and
-    the k at which each model reaches the paper's 24 h timeout."""
+    """Describe SAT time vs #LUTs on the broken points, *within the measured range only*:
+    power law t = a k^p and exponential t = a e^{bk}, both fitted by least squares in log
+    space with a free intercept.  Timed-out points are right-censored and left out, so the
+    fits describe the solved region and are NOT extrapolated (the round-2 review showed the
+    earlier 24 h extrapolation was not valid)."""
     import math
     out = []
     for it in sorted({p["iteration"] for p in rec["points"]}):
         pts = [(p["k"], p["attack"]["seconds"]) for p in rec["points"]
                if p["iteration"] == it and p["attack"]["status"] == "broken" and p["attack"]["seconds"] > 0]
+        n_to = sum(1 for p in rec["points"] if p["iteration"] == it and p["attack"]["status"] == "timeout")
         if len(pts) < 3:
             continue
-        ks = [k for k, _ in pts]; ts = [t for _, t in pts]
-        mt = sum(ts) / len(ts)
-        sst = sum((t - mt) ** 2 for t in ts)
-        a2 = sum(t * k * k for k, t in pts) / sum(k ** 4 for k in ks)
-        r2q = 1 - sum((t - a2 * k * k) ** 2 for k, t in pts) / sst
-        lx = [math.log(t) for t in ts]
-        n = len(ks); mk = sum(ks) / n; ml = sum(lx) / n
-        b = sum((k - mk) * (l - ml) for k, l in zip(ks, lx)) / sum((k - mk) ** 2 for k in ks)
-        la = ml - b * mk
-        r2e = 1 - sum((t - math.exp(la + b * k)) ** 2 for k, t in pts) / sst
-        k24q = math.sqrt(86400 / a2)
-        k24e = (math.log(86400) - la) / b if b > 0 else float("inf")
-        out.append(f"| {rec['benchmark']} | {it} | {len(pts)} | {a2:.4g}·k² (R²={r2q:.2f}) | "
-                   f"{math.exp(la):.3g}·e^({b:.3g}k) (R²={r2e:.2f}) | {k24q:.0f} | {k24e:.0f} |")
+        ly = [math.log(t) for _, t in pts]
+
+        def linfit(xs):
+            n = len(xs); mx = sum(xs) / n; my = sum(ly) / n
+            sxx = sum((x - mx) ** 2 for x in xs)
+            if sxx == 0:
+                return float("nan"), float("nan")
+            sl = sum((x - mx) * (y - my) for x, y in zip(xs, ly)) / sxx
+            ssr = sum((y - (my + sl * (x - mx))) ** 2 for x, y in zip(xs, ly))
+            sst = sum((y - my) ** 2 for y in ly)
+            return sl, (1 - ssr / sst) if sst else float("nan")
+
+        p_, r2p = linfit([math.log(k) for k, _ in pts])
+        b_, r2e = linfit([k for k, _ in pts])
+        out.append(f"| {rec['benchmark']} | {it} | {len(pts)} | {min(k for k, _ in pts)}–{max(k for k, _ in pts)} | "
+                   f"{n_to} | p = {p_:.2f} (R²={r2p:.2f}) | b = {b_:.3g}/LUT (R²={r2e:.2f}) |")
     return out
+
+
+def ablation_md(d):
+    """Selection ablation at an equal key budget (scripts/ablation_selection.py)."""
+    lines = [f"Equal key budget of {d['budget']} bits per strategy, iter{d['iter']}, {d['timeout']} s timeout, "
+             "run alone (serially). rocgc/score are deterministic and were attacked twice; "
+             "random uses one run per seed.\n",
+             "| benchmark | strategy | runs | k | ‖k‖ | adjacent pairs | broken / runs | t (s) per run | DIPs per run |",
+             "|---|---|---|---|---|---|---|---|---|"]
+    for bench in dict.fromkeys(r["benchmark"] for r in d["rows"]):
+        for strat in ("rocgc", "score", "random"):
+            rs = [r for r in d["rows"] if r["benchmark"] == bench and r["strategy"] == strat]
+            if not rs:
+                continue
+            uniq = lambda xs: "/".join(str(x) for x in dict.fromkeys(xs))
+            ts = "/".join(fmt_t(r["attack"]) for r in rs)
+            lines.append(f"| {bench} | {strat} | {len(rs)} | {uniq(r['k'] for r in rs)} | "
+                         f"{uniq(r['key_bits'] for r in rs)} | {uniq(r['adjacent_pairs_selected'] for r in rs)} | "
+                         f"{sum(r['attack']['status'] == 'broken' for r in rs)}/{len(rs)} | {ts} | "
+                         f"{'/'.join(str(r['attack']['iterations']) for r in rs)} |")
+    return "\n".join(lines) + "\n"
+
+
+RESULTS_HEADER = """# Results (generated by scripts/make_tables.py)
+
+Produced by `scripts/run_all.sh` (complete logs in `results/logs/`, raw data in `results/*.json`).
+Scaled designs: Yosys + ABC on Nangate45 area, 120 s SAT timeout. Full EPFL designs: Nangate45 unit-area model,
+180 s SAT timeout (every row also shows the unit-model a%). Table II jobs ran 4 in parallel on 4 vCPUs; the
+selection ablation ran alone afterwards. "TO" means the attack did not finish within the timeout; it does **not**
+mean the design is secure (the paper used 24 h). Every recovered key was verified against the correct key, every
+correct key was checked for equivalence, every split level was proven identical after re-assembly, and every
+eFPGA netlist was programmed from its own bitstream and checked. Interpretation: `docs/REPORT.md`.
+
+![Fig. 6 analogue](fig6_arbiter_s.png)
+
+"""
 
 
 def fig6(rec, png):
@@ -2546,16 +2871,26 @@ if __name__ == "__main__":
     ap.add_argument("--md")
     ap.add_argument("--fig6")
     ap.add_argument("--png")
+    ap.add_argument("--ablation", help="results/ablation_selection.json")
+    ap.add_argument("--results", help="also write the full RESULTS.md (header + tables + ablation)")
     a = ap.parse_args()
     recs = [r for j in a.json for r in json.loads(Path(j).read_text())]
     if a.md:
         fits = [r for rec in recs for r in growth_fit(rec)]
         if a.fig6:
             fits += growth_fit(json.loads(Path(a.fig6).read_text())[0])
-        fit_md = ("| benchmark | iter | #broken points | quadratic fit | exponential fit | k for 24 h (quad) | "
-                  "k for 24 h (exp) |\n|---|---|---|---|---|---|---|\n" + "\n".join(fits) + "\n")
-        Path(a.md).write_text("## Summary\n\n" + summary(recs) + "\n## SAT-time growth vs #LUTs (extrapolation to the "
-                              "paper's 24 h timeout)\n\n" + fit_md + "\n## Detailed results\n" + table(recs))
+        fit_md = ("| benchmark | iter | #broken points | k range | #TO points (censored, excluded) | "
+                  "power law t∝k^p (log-log R²) | exponential t∝e^(bk) (log R²) |\n|---|---|---|---|---|---|---|\n"
+                  + "\n".join(fits) + "\n\nDescriptive fits over the solved points only; not extrapolated "
+                  "beyond the measured k range.\n")
+        body = ("## Summary\n\n" + summary(recs) + "\n## SAT-time growth vs #LUTs (in-range fits)\n\n"
+                + fit_md + "\n## Detailed results\n" + table(recs))
+        if a.ablation:
+            body += "\n## Selection ablation (RoCGC vs score-only vs random)\n\n" + \
+                    ablation_md(json.loads(Path(a.ablation).read_text()))
+        Path(a.md).write_text(body)
+        if a.results:
+            Path(a.results).write_text(RESULTS_HEADER + body)
     if a.fig6:
         fig6(json.loads(Path(a.fig6).read_text())[0], a.png)
 ```
@@ -2564,7 +2899,8 @@ if __name__ == "__main__":
 
 ```sh
 #!/bin/sh
-# Re-run every experiment of results/RESULTS.md (4 parallel jobs, ~1.5 h on 4 cores).
+# Re-run every experiment of results/RESULTS.md: 4 parallel Table-II jobs (~1.5 h on 4 cores),
+# then the selection ablation ALONE (serial, ~30 min) so its timings are not perturbed.
 set -e
 cd "$(dirname "$0")/.."
 mkdir -p results/logs
@@ -2577,13 +2913,14 @@ python3 -u -m evolute table2 $S/sin_s.aig $S/square_s.aig $S/log2_s.aig --timeou
     --no-stop --out results/fig6_arbiter_s.json > results/logs/fig6_arbiter_s.log 2>&1 ) &
 python3 -u -m evolute table2 $E/sin.aig $E/arbiter.aig $E/square.aig --ks 5 25 60 150 --timeout 180 --area unit \
   --out results/table2_epfl_a.json > results/logs/table2_epfl_a.log 2>&1 &
-( python3 -u -m evolute table2 $E/multiplier.aig $E/log2.aig --ks 5 25 60 150 --timeout 180 --area unit \
-    --out results/table2_epfl_b.json > results/logs/table2_epfl_b.log 2>&1
-  python3 -u scripts/ablation_selection.py $S/multiplier_s.aig $S/arbiter_s.aig $S/square_s.aig --k 25 --timeout 120 \
-    --out results/ablation_selection.json > results/logs/ablation_selection.log 2>&1 ) &
+python3 -u -m evolute table2 $E/multiplier.aig $E/log2.aig --ks 5 25 60 150 --timeout 180 --area unit \
+  --out results/table2_epfl_b.json > results/logs/table2_epfl_b.log 2>&1 &
 wait
+python3 -u scripts/ablation_selection.py $S/multiplier_s.aig $S/arbiter_s.aig $S/square_s.aig --budget 512 \
+  --timeout 120 --repeats 2 --seeds 1 2 3 4 --out results/ablation_selection.json > results/logs/ablation_selection.log 2>&1
 python3 scripts/make_tables.py results/table2_scaled_a.json results/table2_scaled_b.json results/table2_epfl_a.json \
-  results/table2_epfl_b.json --md results/tables.md --fig6 results/fig6_arbiter_s.json --png results/fig6_arbiter_s.png
+  results/table2_epfl_b.json --md results/tables.md --fig6 results/fig6_arbiter_s.json --png results/fig6_arbiter_s.png \
+  --ablation results/ablation_selection.json --results results/RESULTS.md
 ```
 
 ## FILE: requirements.txt
@@ -2593,7 +2930,7 @@ python-sat>=1.8.dev0
 networkx>=3.0
 pytest>=7
 matplotlib>=3.7
-yowasp-yosys>=0.40 ; platform_machine != "s390x"   # optional: open-source synthesis for the area back-end
+yowasp-yosys>=0.40 ; platform_machine != "s390x"   # default area back-end (Yosys+ABC); use --area unit to run without it
 ```
 
 ## FILE: tests/conftest.py
@@ -2628,7 +2965,7 @@ def mults():
 ## FILE: tests/test_attack_efpga.py
 
 ```python
-from evolute.efpga import build_fabric, region_ports, FabricParams, fabric_area, decode_lut_bits
+from evolute.efpga import build_fabric, region_ports, FabricParams, fabric_area, decode_lut_bits, program_from_bitstream
 from evolute.equiv import region_equivalent
 from evolute.lut import redact
 from evolute.sat_attack import sat_attack, oracle_from_circuit, apply_key
@@ -2665,6 +3002,20 @@ def test_efpga_fabric_programmed_equivalent(log2s):
     dec = decode_lut_bits(r.bitstream, r.luts, FabricParams())
     assert dec == [[r.attack_key[k] for k in l["lut_bits"]] for l in r.layout["luts"]]
     assert r.grid_logic ** 2 * FabricParams().N >= r.luts
+    # program the fabric from the bitstream alone: same function
+    prog = program_from_bitstream(r, FabricParams())
+    assert prog == r.attack_key
+    assert region_equivalent(apply_key(r.attack_circuit, prog), log2s, rin, rout)
+    # a flipped LUT bit in the stream is decoded into the programmed netlist
+    lut0 = 0                                     # first bit of CLB 0 = LUT 0 entry 0
+    bad = list(r.bitstream); bad[lut0] ^= 1
+    assert program_from_bitstream(r, FabricParams(), bad)[r.layout["luts"][0]["lut_bits"][0]] == bad[lut0]
+    # a set bit in an unused upper CB bit is rejected
+    cb0 = FabricParams().N * (2 ** FabricParams().K + 1)
+    bad = list(r.bitstream); bad[cb0 + 3] = 1
+    import pytest
+    with pytest.raises(ValueError):
+        program_from_bitstream(r, FabricParams(), bad)
 
 
 def test_routing_share_of_clb_area():
@@ -2672,6 +3023,86 @@ def test_routing_share_of_clb_area():
     # this is a calibration check of the model, not an independent result.
     _, _, share, _, _ = fabric_area(FabricParams())
     assert 0.7 <= share <= 0.8
+```
+
+## FILE: tests/test_backends.py
+
+```python
+"""Plug-in back-ends driven by fake external commands (no proprietary tools needed):
+the tests pin the command-line contract documented in evolute/backends.py."""
+import json
+import os
+import shutil
+import sys
+from pathlib import Path
+
+import pytest
+
+from evolute import area as A
+from evolute import backends
+from evolute.efpga import FabricParams
+from evolute.splitter import split
+from evolute.selection import select
+from evolute.lut import redact
+
+
+def _script(tmp_path, name, body):
+    p = tmp_path / name
+    p.write_text(body)
+    return f"{sys.executable} {p}"
+
+
+def test_command_area_contract(tmp_path, monkeypatch, c17):
+    # fake synthesis: area = number of lines of the Verilog it receives
+    cmd = _script(tmp_path, "area.py",
+                  "import sys\nn=len(open(sys.argv[1]).read().splitlines())\nprint('log line')\nprint(f'AREA={n}.5')\n")
+    monkeypatch.setenv("EVOLUTE_AREA_CMD", cmd)
+    a = backends.get_area("command")(c17)
+    assert a > 10 and a % 1 == 0.5
+
+
+@pytest.mark.parametrize("last,expect", [("broken", "broken"), ("timeout", "timeout"),
+                                         ("not broken", "timeout"), ("", "timeout")])
+def test_command_attack_contract(tmp_path, monkeypatch, c17, last, expect):
+    cmd = _script(tmp_path, "atk.py",
+                  "import sys\nassert open(sys.argv[1]).read() and open(sys.argv[2]).read()\n"
+                  f"float(sys.argv[3])\nprint('progress')\nprint({last!r})\n")
+    monkeypatch.setenv("EVOLUTE_ATTACK_CMD", cmd)
+    parts = split(c17, 1)
+    red = redact(c17, parts[1], select(c17, parts[1], 1).sids)
+    r = backends.ATTACKS["command"](red.circuit, c17, 5)
+    assert r.status == expect and r.iterations == -1
+
+
+def test_openfpga_contract_and_logic_bound_fallback(tmp_path, monkeypatch, c17):
+    """The external eFPGA compiler reports one fabric; area_logic / bitstream_logic must
+    fall back to it (regression: they used to be 0, giving a -100 % overhead)."""
+    cmd = _script(tmp_path, "ofpga.py",
+                  "import sys, json\nsrc=open(sys.argv[1]).read()\nassert 'INPUT' in src and 'OUTPUT' in src\n"
+                  "print(json.dumps({'luts': 3, 'clbs': 1, 'grid': 2, 'ios': 7, 'area': 123.0,"
+                  " 'routing_share': 0.7, 'bitstream_bits': 999}))\n")
+    monkeypatch.setenv("EVOLUTE_OPENFPGA_CMD", cmd)
+    region = set(c17.gates)
+    r = backends.EFPGA["openfpga"](c17, region, FabricParams())
+    assert (r.area, r.area_logic, r.bitstream_bits, r.bitstream_logic, r.grid_logic) == (123.0, 123.0, 999, 999, 2)
+
+
+def test_unit_area_ignores_dangling_gates(c17):
+    c = c17.copy()
+    base = A.unit_area(c)
+    c.add_gate("dangling_inv", "NOT", [c.inputs[0]])
+    assert A.unit_area(c) == base
+
+
+def test_liberty_sha_is_checked(tmp_path):
+    lib = tmp_path / "x.lib"
+    lib.write_text("library(x){}\n")
+    (tmp_path / "SHA256SUMS").write_text("0" * 64 + "  x.lib\n")
+    with pytest.raises(RuntimeError):
+        A.ensure_liberty(lib)
+    (tmp_path / "SHA256SUMS").write_text(A._sha256(lib) + "  x.lib\n")
+    assert A.ensure_liberty(lib) == lib
+    assert A.ensure_liberty(A.DEFAULT_LIB) == A.DEFAULT_LIB      # shipped file matches pdk/SHA256SUMS
 ```
 
 ## FILE: tests/test_lut_redaction.py
@@ -2770,6 +3201,22 @@ def test_all_subcircuits_redactable_together(log2s):
         sids = eligible(log2s, parts[it], 8)
         red = redact(log2s, parts[it], sids)
         assert check_key(red.circuit, red.key, log2s) is True
+
+
+def test_fold_outputs_keeps_function_and_shrinks_key(log2s):
+    """Outputs with an identical or complemented truth table (e.g. d and NOT d) are
+    counted; folding them into BUF/NOT keeps the correct key functional and removes
+    exactly those LUTs from the key."""
+    parts = split(log2s, 1)
+    sids = select(log2s, parts[1], 60).sids
+    plain = redact(log2s, parts[1], sids)
+    folded = redact(log2s, parts[1], sids, fold_outputs=True)
+    red = sum(l["redundant_outputs"] for l in plain.luts)
+    assert red > 0
+    assert folded.key_bits == sum((l["outputs_total"] - l["redundant_outputs"]) << l["inputs"] for l in plain.luts)
+    assert folded.key_bits < plain.key_bits
+    assert check_key(folded.circuit, folded.key, log2s)
+    assert sim_equivalent(apply_key(folded.circuit, folded.key), log2s, 2048)
 ```
 
 ## FILE: tests/test_netlist_io.py
@@ -2942,225 +3389,235 @@ def test_boundaries_and_function(log2s):
                 assert o in log2s.outputs or any(p.owner[x] != s.sid for x in fo[o])
             for i in s.inputs:    # boundary in-node: driven outside
                 assert p.owner.get(i) != s.sid
+
+
+def test_reassembly_formally_identical_all_levels(log2s, mults):
+    """Every level iter1..iterN of two benchmarks: the reassembled top-level netlist is
+    gate-for-gate the original (formal, no SAT budget); a single changed gate is caught."""
+    from evolute.splitter import reassembly_isomorphic
+    from evolute.netlist import Gate
+    for c in (log2s, mults):
+        parts = split(c)
+        for p in parts[1:]:
+            assert reassembly_isomorphic(c, p)
+        p = parts[1]
+        top = reassemble(c, p)
+        n = next(n for n, g in top.gates.items() if g.op == "AND" and "__" in n)
+        g = top.gates[n]
+        top.gates[n] = Gate("OR", g.fanins)
+        assert not reassembly_isomorphic(c, p, top)
 ```
 
 ## EXECUTION LOG (complete): results/logs/pytest.log
 
 ```text
-============================= test session starts ==============================
-platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0 -- /usr/local/bin/python3
-cachedir: .pytest_cache
-rootdir: /home/user/evolute-repro
-plugins: anyio-4.15.1, platformdirs-4.14.10
-collecting ... collected 22 items
-
-tests/test_attack_efpga.py::test_sat_attack_breaks_small_redaction PASSED [  4%]
-tests/test_attack_efpga.py::test_sat_attack_timeout_reported PASSED      [  9%]
-tests/test_attack_efpga.py::test_efpga_fabric_programmed_equivalent PASSED [ 13%]
-tests/test_attack_efpga.py::test_routing_share_of_clb_area PASSED        [ 18%]
-tests/test_lut_redaction.py::test_mux_tree_is_universal PASSED           [ 22%]
-tests/test_lut_redaction.py::test_key_length_and_correct_key PASSED      [ 27%]
-tests/test_lut_redaction.py::test_wrong_key_corrupts PASSED              [ 31%]
-tests/test_lut_redaction.py::test_support_folds_inverters PASSED         [ 36%]
-tests/test_lut_redaction.py::test_single_bit_flip_on_addressed_entry_corrupts PASSED [ 40%]
-tests/test_lut_redaction.py::test_all_subcircuits_redactable_together PASSED [ 45%]
-tests/test_netlist_io.py::test_c17_truth PASSED                          [ 50%]
-tests/test_netlist_io.py::test_bench_roundtrip PASSED                    [ 54%]
-tests/test_netlist_io.py::test_epfl_aiger_headers PASSED                 [ 59%]
-tests/test_netlist_io.py::test_verilog_writer PASSED                     [ 63%]
-tests/test_pipeline.py::test_end_to_end_unit_area PASSED                 [ 68%]
-tests/test_selection.py::test_eq1_by_hand PASSED                         [ 72%]
-tests/test_selection.py::test_conflict_is_direct_connection PASSED       [ 77%]
-tests/test_selection.py::test_rocgc_prefers_non_interfering PASSED       [ 81%]
-tests/test_selection.py::test_random_strategy_differs PASSED             [ 86%]
-tests/test_splitter.py::test_c17_iterations PASSED                       [ 90%]
-tests/test_splitter.py::test_each_subcircuit_processed_once PASSED       [ 95%]
-tests/test_splitter.py::test_boundaries_and_function PASSED              [100%]
-
-======================== 22 passed in 75.49s (0:01:15) =========================
+................................                                         [100%]
+32 passed in 70.88s (0:01:10)
 ```
 
 ## EXECUTION LOG (complete): results/logs/table2_epfl_a.log
 
 ```text
 [sin] logic gates=5416 (+3569 NOT/BUF) area=7648.0 [unit] sub-circuits/iter=[5428, 2978, 1574] timeout=180.0s
-[sin] iter1 k=  5 |k|=    80 (eff>=52) a%=    1.5 a%unit=    1.5 a%+keystore=   4.28 t= 180.026s timeout DIPs=21 key_ok=None correct_key_eq=True
-[sin] iter1 eFPGA(k=5) grid=2x2 a%=146.49 bits=1856 | logic-bound grid=2x2 a%=146.49 bits=1856 | attacked key=310 t=180.057s timeout DIPs=72 correct_key_eq=True bitstream_ok=True key_ok=None
-[sin] iter2 k=  5 |k|=   544 (eff>=296) a%=  12.43 a%unit=  12.43 a%+keystore=  31.35 t= 180.032s timeout DIPs=64 key_ok=None correct_key_eq=True
-[sin] iter2 eFPGA(k=5) grid=2x2 a%=146.33 bits=1856 | logic-bound grid=2x2 a%=146.33 bits=1856 | attacked key=617 t=180.013s timeout DIPs=23 correct_key_eq=True bitstream_ok=True key_ok=None
+[sin] iter1 k=  5 |k|=    80 (eff>=52) a%=    1.5 a%unit=    1.5 a%+keystore=   4.28 gates=19 redundant_outs=4 t= 180.816s timeout DIPs=19 key_ok=None correct_key_eq=True
+[sin] iter1 eFPGA(k=5) grid=2x2 a%=146.49 bits=1856 | logic-bound grid=2x2 a%=146.49 bits=1856 | attacked key=310 t=180.019s timeout DIPs=71 correct_key_eq=True from_bitstream_ok=True key_ok=None
+[sin] iter2 k=  5 |k|=   544 (eff>=296) a%=  12.43 a%unit=  12.43 a%+keystore=  31.35 gates=31 redundant_outs=3 t= 180.073s timeout DIPs=61 key_ok=None correct_key_eq=True
+[sin] iter2 eFPGA(k=5) grid=2x2 a%=146.33 bits=1856 | logic-bound grid=2x2 a%=146.33 bits=1856 | attacked key=617 t=180.022s timeout DIPs=22 correct_key_eq=True from_bitstream_ok=True key_ok=None
 [arbiter] logic gates=11839 (+11522 NOT/BUF) area=18657.8 [unit] sub-circuits/iter=[12095, 6060, 3077] timeout=180.0s
-[arbiter] iter1 k=  5 |k|=    80 (eff>=80) a%=   0.63 a%unit=   0.63 a%+keystore=   1.77 t=  10.067s broken DIPs=70 key_ok=True correct_key_eq=True
-[arbiter] iter1 k= 25 |k|=   400 (eff>=400) a%=   3.14 a%unit=   3.14 a%+keystore=   8.84 t= 181.274s timeout DIPs=226 key_ok=None correct_key_eq=True
-[arbiter] iter1 eFPGA(k=25) grid=4x4 a%=232.13 bits=7040 | logic-bound grid=3x3 a%=131.92 bits=4032 | attacked key=1858 t=180.148s timeout DIPs=31 correct_key_eq=True bitstream_ok=True key_ok=None
-[arbiter] iter2 k=  5 |k|=   320 (eff>=288) a%=   2.93 a%unit=   2.93 a%+keystore=   7.49 t= 143.673s broken DIPs=249 key_ok=True correct_key_eq=True
-[arbiter] iter2 k= 25 |k|=  1728 (eff>=1472) a%=  15.91 a%unit=  15.91 a%+keystore=  40.55 t= 180.293s timeout DIPs=214 key_ok=None correct_key_eq=True
-[arbiter] iter2 eFPGA(k=25) grid=6x6 a%=516.3 bits=15552 | logic-bound grid=4x4 a%=231.71 bits=7040 | attacked key=2296 t=180.006s timeout DIPs=38 correct_key_eq=True bitstream_ok=True key_ok=None
+[arbiter] iter1 k=  5 |k|=    80 (eff>=80) a%=   0.63 a%unit=   0.63 a%+keystore=   1.77 gates=15 redundant_outs=0 t=   3.597s broken DIPs=58 key_ok=True correct_key_eq=True
+[arbiter] iter1 k= 25 |k|=   400 (eff>=400) a%=   3.14 a%unit=   3.14 a%+keystore=   8.84 gates=75 redundant_outs=0 t=  40.721s broken DIPs=348 key_ok=True correct_key_eq=True
+[arbiter] iter1 k= 60 |k|=   872 (eff>=872) a%=   6.67 a%unit=   6.67 a%+keystore=   19.1 gates=213 redundant_outs=21 t= 180.008s timeout DIPs=771 key_ok=None correct_key_eq=True
+[arbiter] iter1 eFPGA(k=60) grid=9x9 a%=1153.44 bits=34560 | logic-bound grid=4x4 a%=231.54 bits=7040 | attacked key=3687 t=180.017s timeout DIPs=25 correct_key_eq=True from_bitstream_ok=True key_ok=None
+[arbiter] iter2 k=  5 |k|=   320 (eff>=288) a%=   2.93 a%unit=   2.93 a%+keystore=   7.49 gates=33 redundant_outs=0 t=  19.142s broken DIPs=255 key_ok=True correct_key_eq=True
+[arbiter] iter2 k= 25 |k|=  1728 (eff>=1472) a%=  15.91 a%unit=  15.91 a%+keystore=  40.55 gates=173 redundant_outs=0 t= 180.206s timeout DIPs=1083 key_ok=None correct_key_eq=True
+[arbiter] iter2 eFPGA(k=25) grid=6x6 a%=516.3 bits=15552 | logic-bound grid=4x4 a%=231.71 bits=7040 | attacked key=2296 t=180.051s timeout DIPs=40 correct_key_eq=True from_bitstream_ok=True key_ok=None
 [square] logic gates=18485 (+17208 NOT/BUF) area=28753.5 [unit] sub-circuits/iter=[18488, 10153, 5437] timeout=180.0s
-[square] iter1 k=  5 |k|=   104 (eff>=104) a%=   0.54 a%unit=   0.54 a%+keystore=    1.5 t= 181.288s timeout DIPs=24 key_ok=None correct_key_eq=True
-[square] iter1 eFPGA(k=5) grid=2x2 a%=38.97 bits=1856 | logic-bound grid=2x2 a%=38.97 bits=1856 | attacked key=403 t=180.023s timeout DIPs=40 correct_key_eq=True bitstream_ok=True key_ok=None
-[square] iter2 k=  5 |k|=   368 (eff>=368) a%=   2.17 a%unit=   2.17 a%+keystore=   5.58 t= 180.978s timeout DIPs=72 key_ok=None correct_key_eq=True
-[square] iter2 eFPGA(k=5) grid=2x2 a%=38.93 bits=1856 | logic-bound grid=2x2 a%=38.93 bits=1856 | attacked key=589 t=180.022s timeout DIPs=26 correct_key_eq=True bitstream_ok=True key_ok=None
+[square] iter1 k=  5 |k|=   104 (eff>=104) a%=   0.54 a%unit=   0.54 a%+keystore=    1.5 gates=18 redundant_outs=3 t= 180.037s timeout DIPs=26 key_ok=None correct_key_eq=True
+[square] iter1 eFPGA(k=5) grid=2x2 a%=38.97 bits=1856 | logic-bound grid=2x2 a%=38.97 bits=1856 | attacked key=403 t=180.008s timeout DIPs=44 correct_key_eq=True from_bitstream_ok=True key_ok=None
+[square] iter2 k=  5 |k|=   368 (eff>=368) a%=   2.17 a%unit=   2.17 a%+keystore=   5.58 gates=31 redundant_outs=3 t= 180.001s timeout DIPs=76 key_ok=None correct_key_eq=True
+[square] iter2 eFPGA(k=5) grid=2x2 a%=38.93 bits=1856 | logic-bound grid=2x2 a%=38.93 bits=1856 | attacked key=589 t=180.008s timeout DIPs=28 correct_key_eq=True from_bitstream_ok=True key_ok=None
 ```
 
 ## EXECUTION LOG (complete): results/logs/table2_epfl_b.log
 
 ```text
 [multiplier] logic gates=27062 (+23570 NOT/BUF) area=41265.1 [unit] sub-circuits/iter=[27187, 14793, 7550] timeout=180.0s
-[multiplier] iter1 k=  5 |k|=    80 (eff>=44) a%=   0.28 a%unit=   0.28 a%+keystore=   0.79 t= 110.432s broken DIPs=12 key_ok=True correct_key_eq=True
-[multiplier] iter1 k= 25 |k|=   304 (eff>=156) a%=   1.02 a%unit=   1.02 a%+keystore=   2.98 t= 180.044s timeout DIPs=21 key_ok=None correct_key_eq=True
-[multiplier] iter1 eFPGA(k=25) grid=4x4 a%=104.94 bits=7040 | logic-bound grid=3x3 a%=59.63 bits=4032 | attacked key=1178 t=180.01s timeout DIPs=17 correct_key_eq=True bitstream_ok=True key_ok=None
-[multiplier] iter2 k=  5 |k|=   320 (eff>=200) a%=   1.34 a%unit=   1.34 a%+keystore=    3.4 t= 180.037s timeout DIPs=45 key_ok=None correct_key_eq=True
-[multiplier] iter2 eFPGA(k=5) grid=2x2 a%=27.13 bits=1856 | logic-bound grid=2x2 a%=27.13 bits=1856 | attacked key=310 t=180.024s timeout DIPs=35 correct_key_eq=True bitstream_ok=True key_ok=None
+[multiplier] iter1 k=  5 |k|=    80 (eff>=44) a%=   0.28 a%unit=   0.28 a%+keystore=   0.79 gates=21 redundant_outs=5 t= 150.759s broken DIPs=13 key_ok=True correct_key_eq=True
+[multiplier] iter1 k= 25 |k|=   304 (eff>=156) a%=   1.02 a%unit=   1.02 a%+keystore=   2.98 gates=91 redundant_outs=13 t= 180.008s timeout DIPs=23 key_ok=None correct_key_eq=True
+[multiplier] iter1 eFPGA(k=25) grid=4x4 a%=104.94 bits=7040 | logic-bound grid=3x3 a%=59.63 bits=4032 | attacked key=1178 t=180.024s timeout DIPs=19 correct_key_eq=True from_bitstream_ok=True key_ok=None
+[multiplier] iter2 k=  5 |k|=   320 (eff>=200) a%=   1.34 a%unit=   1.34 a%+keystore=    3.4 gates=25 redundant_outs=0 t= 180.041s timeout DIPs=57 key_ok=None correct_key_eq=True
+[multiplier] iter2 eFPGA(k=5) grid=2x2 a%=27.13 bits=1856 | logic-bound grid=2x2 a%=27.13 bits=1856 | attacked key=310 t=180.141s timeout DIPs=39 correct_key_eq=True from_bitstream_ok=True key_ok=None
 [log2] logic gates=32060 (+22466 NOT/BUF) area=46046.7 [unit] sub-circuits/iter=[32092, 17622, 9091] timeout=180.0s
-[log2] iter1 k=  5 |k|=   120 (eff>=90) a%=   0.39 a%unit=   0.39 a%+keystore=   1.08 t= 180.213s timeout DIPs=18 key_ok=None correct_key_eq=True
-[log2] iter1 eFPGA(k=5) grid=2x2 a%=24.33 bits=1856 | logic-bound grid=2x2 a%=24.33 bits=1856 | attacked key=577 t=180.007s timeout DIPs=19 correct_key_eq=True bitstream_ok=True key_ok=None
-[log2] iter2 k=  5 |k|=   768 (eff>=424) a%=   2.94 a%unit=   2.94 a%+keystore=   7.38 t= 180.035s timeout DIPs=63 key_ok=None correct_key_eq=True
-[log2] iter2 eFPGA(k=5) grid=2x2 a%=24.29 bits=1856 | logic-bound grid=2x2 a%=24.29 bits=1856 | attacked key=856 t=180.007s timeout DIPs=15 correct_key_eq=True bitstream_ok=True key_ok=None
+[log2] iter1 k=  5 |k|=   120 (eff>=90) a%=   0.39 a%unit=   0.39 a%+keystore=   1.08 gates=20 redundant_outs=5 t= 180.084s timeout DIPs=16 key_ok=None correct_key_eq=True
+[log2] iter1 eFPGA(k=5) grid=2x2 a%=24.33 bits=1856 | logic-bound grid=2x2 a%=24.33 bits=1856 | attacked key=577 t=180.009s timeout DIPs=19 correct_key_eq=True from_bitstream_ok=True key_ok=None
+[log2] iter2 k=  5 |k|=   768 (eff>=424) a%=   2.94 a%unit=   2.94 a%+keystore=   7.38 gates=40 redundant_outs=5 t=  180.02s timeout DIPs=66 key_ok=None correct_key_eq=True
+[log2] iter2 eFPGA(k=5) grid=2x2 a%=24.29 bits=1856 | logic-bound grid=2x2 a%=24.29 bits=1856 | attacked key=856 t=180.006s timeout DIPs=14 correct_key_eq=True from_bitstream_ok=True key_ok=None
 ```
 
 ## EXECUTION LOG (complete): results/logs/table2_scaled_a.log
 
 ```text
 [sin_s] logic gates=2858 (+2780 NOT/BUF) area=2356.5 [yosys] sub-circuits/iter=[2868, 1567, 823] timeout=120.0s
-[sin_s] iter1 k=  5 |k|=    72 (eff>=42) a%=   0.53 a%unit=   2.28 a%+keystore=   8.66 t=   6.685s broken DIPs=30 key_ok=True correct_key_eq=True
-[sin_s] iter1 k= 25 |k|=   472 (eff>=377) a%=  22.37 a%unit=  15.37 a%+keystore=  75.65 t= 120.467s timeout DIPs=67 key_ok=None correct_key_eq=True
-[sin_s] iter1 eFPGA(k=25) grid=4x4 a%=1838.28 bits=7040 | logic-bound grid=3x3 a%=1044.87 bits=4032 | attacked key=1885 t=120.068s timeout DIPs=13 correct_key_eq=True bitstream_ok=True key_ok=None
-[sin_s] iter2 k=  5 |k|=   224 (eff>=96) a%=   3.85 a%unit=   8.17 a%+keystore=  29.13 t=   6.669s broken DIPs=52 key_ok=True correct_key_eq=True
-[sin_s] iter2 k= 25 |k|=  2256 (eff>=1102) a%=  71.66 a%unit=  86.07 a%+keystore= 326.31 t= 120.045s timeout DIPs=30 key_ok=None correct_key_eq=True
-[sin_s] iter2 eFPGA(k=25) grid=6x6 a%=4089.93 bits=15552 | logic-bound grid=4x4 a%=1836.67 bits=7040 | attacked key=3337 t=120.014s timeout DIPs=13 correct_key_eq=True bitstream_ok=True key_ok=None
+[sin_s] iter1 k=  5 |k|=    72 (eff>=42) a%=   0.53 a%unit=   2.28 a%+keystore=   8.66 gates=17 redundant_outs=2 t=   5.498s broken DIPs=26 key_ok=True correct_key_eq=True
+[sin_s] iter1 k= 25 |k|=   472 (eff>=377) a%=  22.37 a%unit=  15.37 a%+keystore=  75.65 gates=92 redundant_outs=18 t= 120.055s timeout DIPs=107 key_ok=None correct_key_eq=True
+[sin_s] iter1 eFPGA(k=25) grid=4x4 a%=1838.28 bits=7040 | logic-bound grid=3x3 a%=1044.87 bits=4032 | attacked key=1885 t=120.01s timeout DIPs=13 correct_key_eq=True from_bitstream_ok=True key_ok=None
+[sin_s] iter2 k=  5 |k|=   224 (eff>=96) a%=   3.85 a%unit=   8.17 a%+keystore=  29.13 gates=34 redundant_outs=1 t=   6.629s broken DIPs=48 key_ok=True correct_key_eq=True
+[sin_s] iter2 k= 25 |k|=  2256 (eff>=1102) a%=  71.66 a%unit=  86.07 a%+keystore= 326.31 gates=173 redundant_outs=23 t= 120.064s timeout DIPs=33 key_ok=None correct_key_eq=True
+[sin_s] iter2 eFPGA(k=25) grid=6x6 a%=4089.93 bits=15552 | logic-bound grid=4x4 a%=1836.67 bits=7040 | attacked key=3337 t=120.003s timeout DIPs=12 correct_key_eq=True from_bitstream_ok=True key_ok=None
 [square_s] logic gates=1551 (+1547 NOT/BUF) area=1242.0 [yosys] sub-circuits/iter=[1561, 875, 464] timeout=120.0s
-[square_s] iter1 k=  5 |k|=   128 (eff>=82) a%=  10.02 a%unit=   7.84 a%+keystore=  37.44 t=  67.851s broken DIPs=30 key_ok=True correct_key_eq=True
-[square_s] iter1 k= 25 |k|=   632 (eff>=414) a%=  45.64 a%unit=  38.69 a%+keystore=  181.0 t=  94.777s broken DIPs=57 key_ok=True correct_key_eq=True
-[square_s] iter1 k= 30 |k|=   744 (eff>=470) a%=  53.99 a%unit=  45.47 a%+keystore= 213.34 t= 120.276s timeout DIPs=65 key_ok=None correct_key_eq=True
-[square_s] iter1 eFPGA(k=30) grid=6x6 a%=7761.66 bits=15552 | logic-bound grid=4x4 a%=3486.31 bits=7040 | attacked key=2911 t=120.006s timeout DIPs=11 correct_key_eq=True bitstream_ok=True key_ok=None
-[square_s] iter2 k=  5 |k|=   896 (eff>=626) a%=  89.25 a%unit=  64.53 a%+keystore= 281.15 t=  58.732s broken DIPs=111 key_ok=True correct_key_eq=True
-[square_s] iter2 k= 25 |k|=  3456 (eff>=1594) a%= 199.74 a%unit= 247.11 a%+keystore= 939.94 t= 120.031s timeout DIPs=31 key_ok=None correct_key_eq=True
-[square_s] iter2 eFPGA(k=25) grid=8x8 a%=13720.33 bits=27392 | logic-bound grid=5x5 a%=5410.54 bits=10880 | attacked key=4060 t=120.005s timeout DIPs=12 correct_key_eq=True bitstream_ok=True key_ok=None
+[square_s] iter1 k=  5 |k|=   128 (eff>=82) a%=  10.02 a%unit=   7.84 a%+keystore=  37.44 gates=20 redundant_outs=6 t=  72.826s broken DIPs=30 key_ok=True correct_key_eq=True
+[square_s] iter1 k= 25 |k|=   632 (eff>=414) a%=  45.64 a%unit=  38.69 a%+keystore=  181.0 gates=100 redundant_outs=30 t=  90.106s broken DIPs=56 key_ok=True correct_key_eq=True
+[square_s] iter1 k= 30 |k|=   744 (eff>=470) a%=  53.99 a%unit=  45.47 a%+keystore= 213.34 gates=120 redundant_outs=35 t= 121.172s timeout DIPs=60 key_ok=None correct_key_eq=True
+[square_s] iter1 eFPGA(k=30) grid=6x6 a%=7761.66 bits=15552 | logic-bound grid=4x4 a%=3486.31 bits=7040 | attacked key=2911 t=120.09s timeout DIPs=12 correct_key_eq=True from_bitstream_ok=True key_ok=None
+[square_s] iter2 k=  5 |k|=   896 (eff>=626) a%=  89.25 a%unit=  64.53 a%+keystore= 281.15 gates=40 redundant_outs=9 t=  62.649s broken DIPs=110 key_ok=True correct_key_eq=True
+[square_s] iter2 k= 25 |k|=  3456 (eff>=1594) a%= 199.74 a%unit= 247.11 a%+keystore= 939.94 gates=200 redundant_outs=17 t= 120.099s timeout DIPs=31 key_ok=None correct_key_eq=True
+[square_s] iter2 eFPGA(k=25) grid=8x8 a%=13720.33 bits=27392 | logic-bound grid=5x5 a%=5410.54 bits=10880 | attacked key=4060 t=120.057s timeout DIPs=13 correct_key_eq=True from_bitstream_ok=True key_ok=None
 [log2_s] logic gates=316 (+266 NOT/BUF) area=198.4 [yosys] sub-circuits/iter=[335, 205, 108] timeout=120.0s
-[log2_s] iter1 k=  5 |k|=   104 (eff>=84) a%=  59.38 a%unit=  32.67 a%+keystore= 198.79 t=   0.178s broken DIPs=36 key_ok=True correct_key_eq=True
-[log2_s] iter1 k= 25 |k|=   320 (eff>=261) a%= 209.52 a%unit=  94.56 a%+keystore= 638.47 t=   0.862s broken DIPs=86 key_ok=True correct_key_eq=True
-[log2_s] iter1 k= 30 |k|=   360 (eff>=287) a%= 216.49 a%unit= 105.38 a%+keystore= 699.06 t=   1.391s broken DIPs=111 key_ok=True correct_key_eq=True
-[log2_s] iter1 k= 35 |k|=   400 (eff>=317) a%=  244.1 a%unit= 116.42 a%+keystore= 780.29 t=   1.514s broken DIPs=115 key_ok=True correct_key_eq=True
-[log2_s] iter1 k= 60 |k|=   712 (eff>=577) a%= 581.77 a%unit= 208.89 a%+keystore=1536.19 t= 120.006s timeout DIPs=44 key_ok=None correct_key_eq=True
-[log2_s] iter1 eFPGA(k=60) grid=6x6 a%=48559.25 bits=15552 | logic-bound grid=4x4 a%=21801.07 bits=7040 | attacked key=2620 t=120.007s timeout DIPs=21 correct_key_eq=True bitstream_ok=True key_ok=None
-[log2_s] iter2 k=  5 |k|=   288 (eff>=223) a%= 222.52 a%unit= 103.51 a%+keystore= 608.58 t=   2.738s broken DIPs=167 key_ok=True correct_key_eq=True
-[log2_s] iter2 k= 25 |k|=   664 (eff>=456) a%= 409.92 a%unit= 224.41 a%+keystore= 1300.0 t=   9.791s broken DIPs=234 key_ok=True correct_key_eq=True
-[log2_s] iter2 k= 30 |k|=   768 (eff>=528) a%= 461.53 a%unit= 257.93 a%+keystore=1491.02 t=   18.41s broken DIPs=299 key_ok=True correct_key_eq=True
-[log2_s] iter2 k= 35 |k|=   896 (eff>=592) a%= 526.68 a%unit= 300.62 a%+keystore=1727.75 t=  17.199s broken DIPs=264 key_ok=True correct_key_eq=True
-[log2_s] iter2 k= 60 |k|=  1784 (eff>=1143) a%=1073.59 a%unit= 609.74 a%+keystore=3465.01 t= 120.086s timeout DIPs=269 key_ok=None correct_key_eq=True
-[log2_s] iter2 eFPGA(k=60) grid=5x5 a%=33860.05 bits=10880 | logic-bound grid=4x4 a%=21800.0 bits=7040 | attacked key=2756 t=120.031s timeout DIPs=21 correct_key_eq=True bitstream_ok=True key_ok=None
+[log2_s] iter1 k=  5 |k|=   104 (eff>=84) a%=  59.38 a%unit=  32.67 a%+keystore= 198.79 gates=22 redundant_outs=6 t=   0.104s broken DIPs=36 key_ok=True correct_key_eq=True
+[log2_s] iter1 k= 25 |k|=   320 (eff>=261) a%= 209.52 a%unit=  94.56 a%+keystore= 638.47 gates=98 redundant_outs=12 t=   0.556s broken DIPs=92 key_ok=True correct_key_eq=True
+[log2_s] iter1 k= 30 |k|=   360 (eff>=287) a%= 216.49 a%unit= 105.38 a%+keystore= 699.06 gates=117 redundant_outs=12 t=    0.76s broken DIPs=98 key_ok=True correct_key_eq=True
+[log2_s] iter1 k= 35 |k|=   400 (eff>=317) a%=  244.1 a%unit= 116.42 a%+keystore= 780.29 gates=132 redundant_outs=12 t=    1.31s broken DIPs=132 key_ok=True correct_key_eq=True
+[log2_s] iter1 k= 60 |k|=   712 (eff>=577) a%= 581.77 a%unit= 208.89 a%+keystore=1536.19 gates=227 redundant_outs=22 t= 120.023s timeout DIPs=44 key_ok=None correct_key_eq=True
+[log2_s] iter1 eFPGA(k=60) grid=6x6 a%=48559.12 bits=15552 | logic-bound grid=4x4 a%=21800.94 bits=7040 | attacked key=2620 t=120.171s timeout DIPs=21 correct_key_eq=True from_bitstream_ok=True key_ok=None
+[log2_s] iter2 k=  5 |k|=   288 (eff>=223) a%= 222.52 a%unit= 103.51 a%+keystore= 608.58 gates=33 redundant_outs=1 t=   0.565s broken DIPs=155 key_ok=True correct_key_eq=True
+[log2_s] iter2 k= 25 |k|=   664 (eff>=456) a%= 409.92 a%unit= 224.41 a%+keystore= 1300.0 gates=135 redundant_outs=3 t=   7.293s broken DIPs=261 key_ok=True correct_key_eq=True
+[log2_s] iter2 k= 30 |k|=   768 (eff>=528) a%= 461.53 a%unit= 257.93 a%+keystore=1491.02 gates=160 redundant_outs=3 t=   6.885s broken DIPs=252 key_ok=True correct_key_eq=True
+[log2_s] iter2 k= 35 |k|=   896 (eff>=592) a%= 526.68 a%unit= 300.62 a%+keystore=1727.75 gates=188 redundant_outs=6 t=   14.45s broken DIPs=271 key_ok=True correct_key_eq=True
+[log2_s] iter2 k= 60 |k|=  1784 (eff>=1143) a%=1073.59 a%unit= 609.74 a%+keystore=3465.01 gates=332 redundant_outs=16 t=  120.01s timeout DIPs=289 key_ok=None correct_key_eq=True
+[log2_s] iter2 eFPGA(k=60) grid=5x5 a%=33859.38 bits=10880 | logic-bound grid=4x4 a%=21799.33 bits=7040 | attacked key=2756 t=120.051s timeout DIPs=23 correct_key_eq=True from_bitstream_ok=True key_ok=None
 ```
 
 ## EXECUTION LOG (complete): results/logs/table2_scaled_b.log
 
 ```text
 [multiplier_s] logic gates=722 (+718 NOT/BUF) area=608.9 [yosys] sub-circuits/iter=[722, 394, 207] timeout=120.0s
-[multiplier_s] iter1 k=  5 |k|=   136 (eff>=86) a%=  16.51 a%unit=  18.04 a%+keystore=  75.93 t=   0.447s broken DIPs=26 key_ok=True correct_key_eq=True
-[multiplier_s] iter1 k= 25 |k|=   584 (eff>=410) a%=  89.21 a%unit=  76.49 a%+keystore= 344.34 t=  15.399s broken DIPs=64 key_ok=True correct_key_eq=True
-[multiplier_s] iter1 k= 30 |k|=   680 (eff>=482) a%=  103.8 a%unit=  88.82 a%+keystore= 400.87 t= 120.082s timeout DIPs=31 key_ok=None correct_key_eq=True
-[multiplier_s] iter1 eFPGA(k=30) grid=6x6 a%=15831.85 bits=15552 | logic-bound grid=4x4 a%=7111.18 bits=7040 | attacked key=2719 t=120.008s timeout DIPs=15 correct_key_eq=True bitstream_ok=True key_ok=None
-[multiplier_s] iter2 k=  5 |k|=   736 (eff>=276) a%=  54.48 a%unit=  113.7 a%+keystore= 376.02 t=   5.913s broken DIPs=97 key_ok=True correct_key_eq=True
-[multiplier_s] iter2 k= 25 |k|=  2672 (eff>=1065) a%= 242.16 a%unit= 408.29 a%+keystore=1409.48 t= 120.021s timeout DIPs=37 key_ok=None correct_key_eq=True
-[multiplier_s] iter2 eFPGA(k=25) grid=7x7 a%=21476.89 bits=21056 | logic-bound grid=4x4 a%=7106.25 bits=7040 | attacked key=3487 t=120.009s timeout DIPs=17 correct_key_eq=True bitstream_ok=True key_ok=None
+[multiplier_s] iter1 k=  5 |k|=   136 (eff>=86) a%=  16.51 a%unit=  18.04 a%+keystore=  75.93 gates=20 redundant_outs=7 t=   0.307s broken DIPs=33 key_ok=True correct_key_eq=True
+[multiplier_s] iter1 k= 25 |k|=   584 (eff>=410) a%=  89.21 a%unit=  76.49 a%+keystore= 344.34 gates=100 redundant_outs=23 t=  15.587s broken DIPs=60 key_ok=True correct_key_eq=True
+[multiplier_s] iter1 k= 30 |k|=   680 (eff>=482) a%=  103.8 a%unit=  88.82 a%+keystore= 400.87 gates=120 redundant_outs=25 t= 120.292s timeout DIPs=36 key_ok=None correct_key_eq=True
+[multiplier_s] iter1 eFPGA(k=30) grid=6x6 a%=15831.85 bits=15552 | logic-bound grid=4x4 a%=7111.18 bits=7040 | attacked key=2719 t=120.014s timeout DIPs=16 correct_key_eq=True from_bitstream_ok=True key_ok=None
+[multiplier_s] iter2 k=  5 |k|=   736 (eff>=276) a%=  54.48 a%unit=  113.7 a%+keystore= 376.02 gates=40 redundant_outs=3 t=   3.368s broken DIPs=100 key_ok=True correct_key_eq=True
+[multiplier_s] iter2 k= 25 |k|=  2672 (eff>=1065) a%= 242.16 a%unit= 408.29 a%+keystore=1409.48 gates=197 redundant_outs=7 t= 120.004s timeout DIPs=38 key_ok=None correct_key_eq=True
+[multiplier_s] iter2 eFPGA(k=25) grid=7x7 a%=21476.89 bits=21056 | logic-bound grid=4x4 a%=7106.25 bits=7040 | attacked key=3487 t=120.017s timeout DIPs=15 correct_key_eq=True from_bitstream_ok=True key_ok=None
 [arbiter_s] logic gates=893 (+568 NOT/BUF) area=502.5 [yosys] sub-circuits/iter=[926, 493, 262] timeout=120.0s
-[arbiter_s] iter1 k=  5 |k|=    96 (eff>=74) a%=   42.4 a%unit=  11.55 a%+keystore=  93.22 t=   1.442s broken DIPs=72 key_ok=True correct_key_eq=True
-[arbiter_s] iter1 k= 25 |k|=   544 (eff>=277) a%= 189.99 a%unit=  65.79 a%+keystore= 477.98 t=  21.649s broken DIPs=253 key_ok=True correct_key_eq=True
-[arbiter_s] iter1 k= 30 |k|=   624 (eff>=307) a%= 208.36 a%unit=  75.18 a%+keystore=  538.7 t=  38.578s broken DIPs=334 key_ok=True correct_key_eq=True
-[arbiter_s] iter1 k= 35 |k|=   704 (eff>=337) a%=  233.4 a%unit=  84.62 a%+keystore= 606.09 t=  56.403s broken DIPs=392 key_ok=True correct_key_eq=True
-[arbiter_s] iter1 k= 60 |k|=  1088 (eff>=456) a%= 351.46 a%unit= 129.38 a%+keystore= 927.42 t= 120.005s timeout DIPs=474 key_ok=None correct_key_eq=True
-[arbiter_s] iter1 eFPGA(k=60) grid=9x9 a%=42837.9 bits=34560 | logic-bound grid=5x5 a%=13368.77 bits=10880 | attacked key=4720 t=120.019s timeout DIPs=41 correct_key_eq=True bitstream_ok=True key_ok=None
-[arbiter_s] iter2 k=  5 |k|=   432 (eff>=252) a%= 150.56 a%unit=  60.06 a%+keystore= 379.25 t=  41.975s broken DIPs=389 key_ok=True correct_key_eq=True
-[arbiter_s] iter2 k= 25 |k|=  2480 (eff>=746) a%= 736.58 a%unit= 349.78 a%+keystore=2049.44 t= 120.233s timeout DIPs=331 key_ok=None correct_key_eq=True
-[arbiter_s] iter2 eFPGA(k=25) grid=7x7 a%=26027.32 bits=21056 | logic-bound grid=4x4 a%=8613.66 bits=7040 | attacked key=3123 t=120.015s timeout DIPs=30 correct_key_eq=True bitstream_ok=True key_ok=None
+[arbiter_s] iter1 k=  5 |k|=    96 (eff>=74) a%=   42.4 a%unit=  11.55 a%+keystore=  93.22 gates=16 redundant_outs=2 t=   0.708s broken DIPs=68 key_ok=True correct_key_eq=True
+[arbiter_s] iter1 k= 25 |k|=   544 (eff>=277) a%= 189.99 a%unit=  65.79 a%+keystore= 477.98 gates=89 redundant_outs=18 t=   5.218s broken DIPs=273 key_ok=True correct_key_eq=True
+[arbiter_s] iter1 k= 30 |k|=   624 (eff>=307) a%= 208.36 a%unit=  75.18 a%+keystore=  538.7 gates=106 redundant_outs=20 t=   8.283s broken DIPs=320 key_ok=True correct_key_eq=True
+[arbiter_s] iter1 k= 35 |k|=   704 (eff>=337) a%=  233.4 a%unit=  84.62 a%+keystore= 606.09 gates=122 redundant_outs=21 t=  14.103s broken DIPs=387 key_ok=True correct_key_eq=True
+[arbiter_s] iter1 k= 60 |k|=  1088 (eff>=456) a%= 351.46 a%unit= 129.38 a%+keystore= 927.42 gates=209 redundant_outs=28 t=  54.861s broken DIPs=565 key_ok=True correct_key_eq=True
+[arbiter_s] iter1 k= 90 |k|=  1432 (eff>=570) a%= 462.15 a%unit= 167.62 a%+keystore=1220.22 gates=315 redundant_outs=37 t= 120.004s timeout DIPs=629 key_ok=None correct_key_eq=True
+[arbiter_s] iter1 eFPGA(k=90) grid=12x12 a%=75867.18 bits=61056 | logic-bound grid=5x5 a%=13357.07 bits=10880 | attacked key=6053 t=120.64s timeout DIPs=39 correct_key_eq=True from_bitstream_ok=True key_ok=None
+[arbiter_s] iter2 k=  5 |k|=   432 (eff>=252) a%= 150.56 a%unit=  60.06 a%+keystore= 379.25 gates=26 redundant_outs=2 t=   5.904s broken DIPs=385 key_ok=True correct_key_eq=True
+[arbiter_s] iter2 k= 25 |k|=  2480 (eff>=746) a%= 736.58 a%unit= 349.78 a%+keystore=2049.44 gates=157 redundant_outs=11 t=  120.14s timeout DIPs=530 key_ok=None correct_key_eq=True
+[arbiter_s] iter2 eFPGA(k=25) grid=7x7 a%=26027.32 bits=21056 | logic-bound grid=4x4 a%=8613.66 bits=7040 | attacked key=3123 t=120.038s timeout DIPs=31 correct_key_eq=True from_bitstream_ok=True key_ok=None
 ```
 
 ## EXECUTION LOG (complete): results/logs/fig6_arbiter_s.log
 
 ```text
 [arbiter_s] logic gates=893 (+568 NOT/BUF) area=1234.8 [unit] sub-circuits/iter=[926, 493, 262] timeout=120.0s
-[arbiter_s] iter1 k=  5 |k|=    96 (eff>=74) a%=  11.55 a%unit=  11.55 a%+keystore=  32.23 t=    1.23s broken DIPs=72 key_ok=True correct_key_eq=True
-[arbiter_s] iter1 k= 10 |k|=   208 (eff>=117) a%=  25.25 a%unit=  25.25 a%+keystore=  70.06 t=   3.801s broken DIPs=131 key_ok=True correct_key_eq=True
-[arbiter_s] iter1 k= 15 |k|=   328 (eff>=186) a%=  39.79 a%unit=  39.79 a%+keystore= 110.45 t=   7.348s broken DIPs=178 key_ok=True correct_key_eq=True
-[arbiter_s] iter1 k= 20 |k|=   440 (eff>=245) a%=  53.32 a%unit=  53.32 a%+keystore=  148.1 t=  12.917s broken DIPs=221 key_ok=True correct_key_eq=True
-[arbiter_s] iter1 k= 25 |k|=   544 (eff>=277) a%=  65.79 a%unit=  65.79 a%+keystore= 182.98 t=  18.525s broken DIPs=253 key_ok=True correct_key_eq=True
-[arbiter_s] iter1 k= 30 |k|=   624 (eff>=307) a%=  75.18 a%unit=  75.18 a%+keystore= 209.61 t=  34.326s broken DIPs=334 key_ok=True correct_key_eq=True
-[arbiter_s] iter1 k= 35 |k|=   704 (eff>=337) a%=  84.62 a%unit=  84.62 a%+keystore= 236.28 t=  48.816s broken DIPs=392 key_ok=True correct_key_eq=True
-[arbiter_s] iter1 k= 40 |k|=   784 (eff>=357) a%=  93.93 a%unit=  93.93 a%+keystore= 262.82 t=  61.325s broken DIPs=421 key_ok=True correct_key_eq=True
-[arbiter_s] iter1 k= 50 |k|=   944 (eff>=424) a%= 112.62 a%unit= 112.62 a%+keystore= 315.98 t=  87.862s broken DIPs=473 key_ok=True correct_key_eq=True
-[arbiter_s] iter1 k= 60 |k|=  1088 (eff>=456) a%= 129.38 a%unit= 129.38 a%+keystore= 363.77 t= 120.157s timeout DIPs=529 key_ok=None correct_key_eq=True
-[arbiter_s] iter1 k= 75 |k|=  1232 (eff>=504) a%= 144.77 a%unit= 144.77 a%+keystore= 410.17 t= 120.057s timeout DIPs=484 key_ok=None correct_key_eq=True
-[arbiter_s] iter1 k= 90 |k|=  1432 (eff>=570) a%= 167.62 a%unit= 167.62 a%+keystore= 476.11 t= 120.051s timeout DIPs=458 key_ok=None correct_key_eq=True
-[arbiter_s] iter1 eFPGA(k=90) grid=12x12 a%=30867.43 bits=61056 | logic-bound grid=5x5 a%=5429.77 bits=10880 | attacked key=6053 t=120.179s timeout DIPs=40 correct_key_eq=True bitstream_ok=True key_ok=None
-[arbiter_s] iter2 k=  5 |k|=   432 (eff>=252) a%=  60.06 a%unit=  60.06 a%+keystore= 153.12 t=   37.82s broken DIPs=389 key_ok=True correct_key_eq=True
-[arbiter_s] iter2 k= 10 |k|=  1008 (eff>=438) a%= 141.79 a%unit= 141.79 a%+keystore= 358.94 t= 120.204s timeout DIPs=526 key_ok=None correct_key_eq=True
-[arbiter_s] iter2 k= 15 |k|=  1584 (eff>=602) a%= 223.52 a%unit= 223.52 a%+keystore= 564.76 t= 120.113s timeout DIPs=433 key_ok=None correct_key_eq=True
-[arbiter_s] iter2 k= 20 |k|=  2096 (eff>=666) a%= 296.08 a%unit= 296.08 a%+keystore= 747.61 t= 120.255s timeout DIPs=386 key_ok=None correct_key_eq=True
-[arbiter_s] iter2 k= 25 |k|=  2480 (eff>=746) a%= 349.78 a%unit= 349.78 a%+keystore= 884.04 t=  120.19s timeout DIPs=352 key_ok=None correct_key_eq=True
-[arbiter_s] iter2 k= 30 |k|=  2752 (eff>=784) a%= 387.03 a%unit= 387.03 a%+keystore= 979.88 t= 120.071s timeout DIPs=316 key_ok=None correct_key_eq=True
-[arbiter_s] iter2 k= 35 |k|=  3008 (eff>=812) a%= 422.36 a%unit= 422.36 a%+keystore=1070.36 t= 120.122s timeout DIPs=292 key_ok=None correct_key_eq=True
-[arbiter_s] iter2 k= 40 |k|=  3232 (eff>=837) a%= 452.99 a%unit= 452.99 a%+keystore=1149.25 t=  120.03s timeout DIPs=282 key_ok=None correct_key_eq=True
-[arbiter_s] iter2 k= 50 |k|=  3536 (eff>=871) a%= 493.32 a%unit= 493.32 a%+keystore=1255.06 t= 120.474s timeout DIPs=280 key_ok=None correct_key_eq=True
-[arbiter_s] iter2 k= 60 |k|=  3696 (eff>=921) a%= 512.73 a%unit= 512.73 a%+keystore=1308.94 t= 120.028s timeout DIPs=266 key_ok=None correct_key_eq=True
-[arbiter_s] iter2 k= 75 |k|=  5320 (eff>=1545) a%= 742.59 a%unit= 742.59 a%+keystore=1888.65 t= 120.477s timeout DIPs=204 key_ok=None correct_key_eq=True
-[arbiter_s] iter2 k= 90 |k|=  6264 (eff>=1758) a%= 873.18 a%unit= 873.18 a%+keystore= 2222.6 t=  120.18s timeout DIPs=179 key_ok=None correct_key_eq=True
-[arbiter_s] iter2 eFPGA(k=90) grid=14x14 a%=41935.07 bits=82880 | logic-bound grid=6x6 a%=7776.0 bits=15552 | attacked key=8067 t=120.014s timeout DIPs=21 correct_key_eq=True bitstream_ok=True key_ok=None
+[arbiter_s] iter1 k=  5 |k|=    96 (eff>=74) a%=  11.55 a%unit=  11.55 a%+keystore=  32.23 gates=16 redundant_outs=2 t=   0.471s broken DIPs=68 key_ok=True correct_key_eq=True
+[arbiter_s] iter1 k= 10 |k|=   208 (eff>=117) a%=  25.25 a%unit=  25.25 a%+keystore=  70.06 gates=31 redundant_outs=6 t=   0.916s broken DIPs=126 key_ok=True correct_key_eq=True
+[arbiter_s] iter1 k= 15 |k|=   328 (eff>=186) a%=  39.79 a%unit=  39.79 a%+keystore= 110.45 gates=51 redundant_outs=11 t=   1.456s broken DIPs=180 key_ok=True correct_key_eq=True
+[arbiter_s] iter1 k= 20 |k|=   440 (eff>=245) a%=  53.32 a%unit=  53.32 a%+keystore=  148.1 gates=70 redundant_outs=15 t=   3.168s broken DIPs=232 key_ok=True correct_key_eq=True
+[arbiter_s] iter1 k= 25 |k|=   544 (eff>=277) a%=  65.79 a%unit=  65.79 a%+keystore= 182.98 gates=89 redundant_outs=18 t=     4.8s broken DIPs=273 key_ok=True correct_key_eq=True
+[arbiter_s] iter1 k= 30 |k|=   624 (eff>=307) a%=  75.18 a%unit=  75.18 a%+keystore= 209.61 gates=106 redundant_outs=20 t=    6.95s broken DIPs=320 key_ok=True correct_key_eq=True
+[arbiter_s] iter1 k= 35 |k|=   704 (eff>=337) a%=  84.62 a%unit=  84.62 a%+keystore= 236.28 gates=122 redundant_outs=21 t=  13.206s broken DIPs=387 key_ok=True correct_key_eq=True
+[arbiter_s] iter1 k= 40 |k|=   784 (eff>=357) a%=  93.93 a%unit=  93.93 a%+keystore= 262.82 gates=141 redundant_outs=23 t=  16.128s broken DIPs=406 key_ok=True correct_key_eq=True
+[arbiter_s] iter1 k= 50 |k|=   944 (eff>=424) a%= 112.62 a%unit= 112.62 a%+keystore= 315.98 gates=177 redundant_outs=27 t=  41.557s broken DIPs=548 key_ok=True correct_key_eq=True
+[arbiter_s] iter1 k= 60 |k|=  1088 (eff>=456) a%= 129.38 a%unit= 129.38 a%+keystore= 363.77 gates=209 redundant_outs=28 t=  55.042s broken DIPs=565 key_ok=True correct_key_eq=True
+[arbiter_s] iter1 k= 75 |k|=  1232 (eff>=504) a%= 144.77 a%unit= 144.77 a%+keystore= 410.17 gates=263 redundant_outs=28 t=  71.622s broken DIPs=622 key_ok=True correct_key_eq=True
+[arbiter_s] iter1 k= 90 |k|=  1432 (eff>=570) a%= 167.62 a%unit= 167.62 a%+keystore= 476.11 gates=315 redundant_outs=37 t= 120.186s timeout DIPs=642 key_ok=None correct_key_eq=True
+[arbiter_s] iter1 eFPGA(k=90) grid=12x12 a%=30867.43 bits=61056 | logic-bound grid=5x5 a%=5429.77 bits=10880 | attacked key=6053 t=120.1s timeout DIPs=37 correct_key_eq=True from_bitstream_ok=True key_ok=None
+[arbiter_s] iter2 k=  5 |k|=   432 (eff>=252) a%=  60.06 a%unit=  60.06 a%+keystore= 153.12 gates=26 redundant_outs=2 t=   5.953s broken DIPs=385 key_ok=True correct_key_eq=True
+[arbiter_s] iter2 k= 10 |k|=  1008 (eff>=438) a%= 141.79 a%unit= 141.79 a%+keystore= 358.94 gates=62 redundant_outs=5 t= 105.803s broken DIPs=1003 key_ok=True correct_key_eq=True
+[arbiter_s] iter2 k= 15 |k|=  1584 (eff>=602) a%= 223.52 a%unit= 223.52 a%+keystore= 564.76 gates=98 redundant_outs=8 t= 120.026s timeout DIPs=811 key_ok=None correct_key_eq=True
+[arbiter_s] iter2 k= 20 |k|=  2096 (eff>=666) a%= 296.08 a%unit= 296.08 a%+keystore= 747.61 gates=130 redundant_outs=10 t= 120.087s timeout DIPs=589 key_ok=None correct_key_eq=True
+[arbiter_s] iter2 k= 25 |k|=  2480 (eff>=746) a%= 349.78 a%unit= 349.78 a%+keystore= 884.04 gates=157 redundant_outs=11 t= 120.069s timeout DIPs=539 key_ok=None correct_key_eq=True
+[arbiter_s] iter2 k= 30 |k|=  2752 (eff>=784) a%= 387.03 a%unit= 387.03 a%+keystore= 979.88 gates=187 redundant_outs=11 t= 120.032s timeout DIPs=434 key_ok=None correct_key_eq=True
+[arbiter_s] iter2 k= 35 |k|=  3008 (eff>=812) a%= 422.36 a%unit= 422.36 a%+keystore=1070.36 gates=215 redundant_outs=11 t= 120.028s timeout DIPs=389 key_ok=None correct_key_eq=True
+[arbiter_s] iter2 k= 40 |k|=  3232 (eff>=837) a%= 452.99 a%unit= 452.99 a%+keystore=1149.25 gates=242 redundant_outs=11 t=   120.1s timeout DIPs=412 key_ok=None correct_key_eq=True
+[arbiter_s] iter2 k= 50 |k|=  3536 (eff>=871) a%= 493.32 a%unit= 493.32 a%+keystore=1255.06 gates=293 redundant_outs=11 t= 120.002s timeout DIPs=314 key_ok=None correct_key_eq=True
+[arbiter_s] iter2 k= 60 |k|=  3696 (eff>=921) a%= 512.73 a%unit= 512.73 a%+keystore=1308.94 gates=340 redundant_outs=12 t= 120.115s timeout DIPs=357 key_ok=None correct_key_eq=True
+[arbiter_s] iter2 k= 75 |k|=  5320 (eff>=1545) a%= 742.59 a%unit= 742.59 a%+keystore=1888.65 gates=437 redundant_outs=19 t= 120.174s timeout DIPs=228 key_ok=None correct_key_eq=True
+[arbiter_s] iter2 k= 90 |k|=  6264 (eff>=1758) a%= 873.18 a%unit= 873.18 a%+keystore= 2222.6 gates=539 redundant_outs=21 t= 121.113s timeout DIPs=208 key_ok=None correct_key_eq=True
+[arbiter_s] iter2 eFPGA(k=90) grid=14x14 a%=41935.07 bits=82880 | logic-bound grid=6x6 a%=7776.0 bits=15552 | attacked key=8067 t=120.024s timeout DIPs=18 correct_key_eq=True from_bitstream_ok=True key_ok=None
 ```
 
 ## EXECUTION LOG (complete): results/logs/ablation_selection.log
 
 ```text
-{"benchmark": "multiplier_s", "strategy": "rocgc", "seed": 0, "k": 25, "key_bits": 584, "adjacent_pairs_selected": 0, "attack": {"status": "broken", "seconds": 12.311, "iterations": 64, "key_correct": true, "notes": []}, "area_overhead_pct": 76.49}
-{"benchmark": "multiplier_s", "strategy": "score", "seed": 0, "k": 25, "key_bits": 632, "adjacent_pairs_selected": 14, "attack": {"status": "timeout", "seconds": 120.028, "iterations": 49, "key_correct": null, "notes": []}, "area_overhead_pct": 83.36}
-{"benchmark": "multiplier_s", "strategy": "random", "seed": 1, "k": 25, "key_bits": 432, "adjacent_pairs_selected": 4, "attack": {"status": "broken", "seconds": 55.6, "iterations": 50, "key_correct": true, "notes": []}, "area_overhead_pct": 54.81}
-{"benchmark": "multiplier_s", "strategy": "random", "seed": 2, "k": 25, "key_bits": 424, "adjacent_pairs_selected": 4, "attack": {"status": "broken", "seconds": 4.631, "iterations": 45, "key_correct": true, "notes": []}, "area_overhead_pct": 53.66}
-{"benchmark": "multiplier_s", "strategy": "random", "seed": 3, "k": 25, "key_bits": 464, "adjacent_pairs_selected": 2, "attack": {"status": "broken", "seconds": 3.333, "iterations": 50, "key_correct": true, "notes": []}, "area_overhead_pct": 59.34}
-{"benchmark": "arbiter_s", "strategy": "rocgc", "seed": 0, "k": 25, "key_bits": 544, "adjacent_pairs_selected": 0, "attack": {"status": "broken", "seconds": 15.24, "iterations": 253, "key_correct": true, "notes": []}, "area_overhead_pct": 65.79}
-{"benchmark": "arbiter_s", "strategy": "score", "seed": 0, "k": 25, "key_bits": 536, "adjacent_pairs_selected": 20, "attack": {"status": "broken", "seconds": 89.267, "iterations": 553, "key_correct": true, "notes": []}, "area_overhead_pct": 65.08}
-{"benchmark": "arbiter_s", "strategy": "random", "seed": 1, "k": 25, "key_bits": 360, "adjacent_pairs_selected": 2, "attack": {"status": "broken", "seconds": 6.589, "iterations": 183, "key_correct": true, "notes": []}, "area_overhead_pct": 42.16}
-{"benchmark": "arbiter_s", "strategy": "random", "seed": 2, "k": 25, "key_bits": 320, "adjacent_pairs_selected": 4, "attack": {"status": "broken", "seconds": 3.46, "iterations": 160, "key_correct": true, "notes": []}, "area_overhead_pct": 36.75}
-{"benchmark": "arbiter_s", "strategy": "random", "seed": 3, "k": 25, "key_bits": 336, "adjacent_pairs_selected": 4, "attack": {"status": "broken", "seconds": 5.152, "iterations": 199, "key_correct": true, "notes": []}, "area_overhead_pct": 38.78}
-{"benchmark": "square_s", "strategy": "rocgc", "seed": 0, "k": 25, "key_bits": 632, "adjacent_pairs_selected": 0, "attack": {"status": "broken", "seconds": 82.086, "iterations": 57, "key_correct": true, "notes": []}, "area_overhead_pct": 38.69}
-{"benchmark": "square_s", "strategy": "score", "seed": 0, "k": 25, "key_bits": 664, "adjacent_pairs_selected": 9, "attack": {"status": "timeout", "seconds": 121.971, "iterations": 75, "key_correct": null, "notes": []}, "area_overhead_pct": 40.81}
-{"benchmark": "square_s", "strategy": "random", "seed": 1, "k": 25, "key_bits": 440, "adjacent_pairs_selected": 1, "attack": {"status": "broken", "seconds": 43.815, "iterations": 46, "key_correct": true, "notes": []}, "area_overhead_pct": 25.97}
-{"benchmark": "square_s", "strategy": "random", "seed": 2, "k": 25, "key_bits": 448, "adjacent_pairs_selected": 2, "attack": {"status": "broken", "seconds": 100.054, "iterations": 49, "key_correct": true, "notes": []}, "area_overhead_pct": 26.54}
-{"benchmark": "square_s", "strategy": "random", "seed": 3, "k": 25, "key_bits": 416, "adjacent_pairs_selected": 0, "attack": {"status": "broken", "seconds": 42.926, "iterations": 47, "key_correct": true, "notes": []}, "area_overhead_pct": 24.46}
+{"benchmark": "multiplier_s", "strategy": "rocgc", "seed": 0, "repeat": 0, "k": 21, "key_bits": 520, "gates_redacted": 84, "adjacent_pairs_selected": 0, "attack": {"status": "broken", "seconds": 5.211, "iterations": 57, "key_correct": true, "notes": []}}
+{"benchmark": "multiplier_s", "strategy": "rocgc", "seed": 0, "repeat": 1, "k": 21, "key_bits": 520, "gates_redacted": 84, "adjacent_pairs_selected": 0, "attack": {"status": "broken", "seconds": 4.562, "iterations": 57, "key_correct": true, "notes": []}}
+{"benchmark": "multiplier_s", "strategy": "score", "seed": 0, "repeat": 0, "k": 20, "key_bits": 512, "gates_redacted": 80, "adjacent_pairs_selected": 11, "attack": {"status": "broken", "seconds": 3.752, "iterations": 64, "key_correct": true, "notes": []}}
+{"benchmark": "multiplier_s", "strategy": "score", "seed": 0, "repeat": 1, "k": 20, "key_bits": 512, "gates_redacted": 80, "adjacent_pairs_selected": 11, "attack": {"status": "broken", "seconds": 3.598, "iterations": 64, "key_correct": true, "notes": []}}
+{"benchmark": "multiplier_s", "strategy": "random", "seed": 1, "repeat": 0, "k": 30, "key_bits": 520, "gates_redacted": 119, "adjacent_pairs_selected": 6, "attack": {"status": "timeout", "seconds": 121.52, "iterations": 29, "key_correct": null, "notes": []}}
+{"benchmark": "multiplier_s", "strategy": "random", "seed": 2, "repeat": 0, "k": 30, "key_bits": 520, "gates_redacted": 120, "adjacent_pairs_selected": 5, "attack": {"status": "broken", "seconds": 24.872, "iterations": 49, "key_correct": true, "notes": []}}
+{"benchmark": "multiplier_s", "strategy": "random", "seed": 3, "repeat": 0, "k": 27, "key_bits": 512, "gates_redacted": 108, "adjacent_pairs_selected": 3, "attack": {"status": "broken", "seconds": 3.854, "iterations": 52, "key_correct": true, "notes": []}}
+{"benchmark": "multiplier_s", "strategy": "random", "seed": 4, "repeat": 0, "k": 29, "key_bits": 512, "gates_redacted": 116, "adjacent_pairs_selected": 9, "attack": {"status": "broken", "seconds": 5.282, "iterations": 75, "key_correct": true, "notes": []}}
+{"benchmark": "arbiter_s", "strategy": "rocgc", "seed": 0, "repeat": 0, "k": 23, "key_bits": 512, "gates_redacted": 81, "adjacent_pairs_selected": 0, "attack": {"status": "broken", "seconds": 4.915, "iterations": 251, "key_correct": true, "notes": []}}
+{"benchmark": "arbiter_s", "strategy": "rocgc", "seed": 0, "repeat": 1, "k": 23, "key_bits": 512, "gates_redacted": 81, "adjacent_pairs_selected": 0, "attack": {"status": "broken", "seconds": 4.679, "iterations": 251, "key_correct": true, "notes": []}}
+{"benchmark": "arbiter_s", "strategy": "score", "seed": 0, "repeat": 0, "k": 24, "key_bits": 520, "gates_redacted": 79, "adjacent_pairs_selected": 19, "attack": {"status": "broken", "seconds": 28.195, "iterations": 463, "key_correct": true, "notes": []}}
+{"benchmark": "arbiter_s", "strategy": "score", "seed": 0, "repeat": 1, "k": 24, "key_bits": 520, "gates_redacted": 79, "adjacent_pairs_selected": 19, "attack": {"status": "broken", "seconds": 26.332, "iterations": 463, "key_correct": true, "notes": []}}
+{"benchmark": "arbiter_s", "strategy": "random", "seed": 1, "repeat": 0, "k": 38, "key_bits": 512, "gates_redacted": 115, "adjacent_pairs_selected": 8, "attack": {"status": "broken", "seconds": 5.164, "iterations": 256, "key_correct": true, "notes": []}}
+{"benchmark": "arbiter_s", "strategy": "random", "seed": 2, "repeat": 0, "k": 39, "key_bits": 520, "gates_redacted": 124, "adjacent_pairs_selected": 8, "attack": {"status": "broken", "seconds": 5.561, "iterations": 370, "key_correct": true, "notes": []}}
+{"benchmark": "arbiter_s", "strategy": "random", "seed": 3, "repeat": 0, "k": 40, "key_bits": 512, "gates_redacted": 125, "adjacent_pairs_selected": 8, "attack": {"status": "broken", "seconds": 3.75, "iterations": 255, "key_correct": true, "notes": []}}
+{"benchmark": "arbiter_s", "strategy": "random", "seed": 4, "repeat": 0, "k": 35, "key_bits": 512, "gates_redacted": 119, "adjacent_pairs_selected": 6, "attack": {"status": "broken", "seconds": 5.089, "iterations": 268, "key_correct": true, "notes": []}}
+{"benchmark": "square_s", "strategy": "rocgc", "seed": 0, "repeat": 0, "k": 20, "key_bits": 512, "gates_redacted": 80, "adjacent_pairs_selected": 0, "attack": {"status": "broken", "seconds": 118.672, "iterations": 62, "key_correct": true, "notes": []}}
+{"benchmark": "square_s", "strategy": "rocgc", "seed": 0, "repeat": 1, "k": 20, "key_bits": 512, "gates_redacted": 80, "adjacent_pairs_selected": 0, "attack": {"status": "broken", "seconds": 113.181, "iterations": 62, "key_correct": true, "notes": []}}
+{"benchmark": "square_s", "strategy": "score", "seed": 0, "repeat": 0, "k": 20, "key_bits": 520, "gates_redacted": 80, "adjacent_pairs_selected": 6, "attack": {"status": "timeout", "seconds": 120.556, "iterations": 67, "key_correct": null, "notes": []}}
+{"benchmark": "square_s", "strategy": "score", "seed": 0, "repeat": 1, "k": 20, "key_bits": 520, "gates_redacted": 80, "adjacent_pairs_selected": 6, "attack": {"status": "timeout", "seconds": 120.521, "iterations": 67, "key_correct": null, "notes": []}}
+{"benchmark": "square_s", "strategy": "random", "seed": 1, "repeat": 0, "k": 29, "key_bits": 520, "gates_redacted": 117, "adjacent_pairs_selected": 1, "attack": {"status": "broken", "seconds": 61.508, "iterations": 45, "key_correct": true, "notes": []}}
+{"benchmark": "square_s", "strategy": "random", "seed": 2, "repeat": 0, "k": 28, "key_bits": 512, "gates_redacted": 110, "adjacent_pairs_selected": 2, "attack": {"status": "timeout", "seconds": 121.078, "iterations": 51, "key_correct": null, "notes": []}}
+{"benchmark": "square_s", "strategy": "random", "seed": 3, "repeat": 0, "k": 30, "key_bits": 520, "gates_redacted": 118, "adjacent_pairs_selected": 2, "attack": {"status": "broken", "seconds": 76.34, "iterations": 53, "key_correct": true, "notes": []}}
+{"benchmark": "square_s", "strategy": "random", "seed": 4, "repeat": 0, "k": 27, "key_bits": 520, "gates_redacted": 108, "adjacent_pairs_selected": 6, "attack": {"status": "timeout", "seconds": 120.702, "iterations": 54, "key_correct": null, "notes": []}}
+{"benchmark": "multiplier_s", "strategy": "rocgc", "runs": 2, "key_bits": [520], "k": [21], "adjacent_pairs": [0], "broken": 2, "median_seconds": 4.8865, "dips": [57, 57]}
+{"benchmark": "multiplier_s", "strategy": "score", "runs": 2, "key_bits": [512], "k": [20], "adjacent_pairs": [11], "broken": 2, "median_seconds": 3.675, "dips": [64, 64]}
+{"benchmark": "multiplier_s", "strategy": "random", "runs": 4, "key_bits": [512, 520], "k": [27, 29, 30], "adjacent_pairs": [3, 5, 6, 9], "broken": 3, "median_seconds": 15.077, "dips": [29, 49, 52, 75]}
+{"benchmark": "arbiter_s", "strategy": "rocgc", "runs": 2, "key_bits": [512], "k": [23], "adjacent_pairs": [0], "broken": 2, "median_seconds": 4.797000000000001, "dips": [251, 251]}
+{"benchmark": "arbiter_s", "strategy": "score", "runs": 2, "key_bits": [520], "k": [24], "adjacent_pairs": [19], "broken": 2, "median_seconds": 27.2635, "dips": [463, 463]}
+{"benchmark": "arbiter_s", "strategy": "random", "runs": 4, "key_bits": [512, 520], "k": [35, 38, 39, 40], "adjacent_pairs": [6, 8], "broken": 4, "median_seconds": 5.1265, "dips": [256, 370, 255, 268]}
+{"benchmark": "square_s", "strategy": "rocgc", "runs": 2, "key_bits": [512], "k": [20], "adjacent_pairs": [0], "broken": 2, "median_seconds": 115.9265, "dips": [62, 62]}
+{"benchmark": "square_s", "strategy": "score", "runs": 2, "key_bits": [520], "k": [20], "adjacent_pairs": [6], "broken": 0, "median_seconds": Infinity, "dips": [67, 67]}
+{"benchmark": "square_s", "strategy": "random", "runs": 4, "key_bits": [512, 520], "k": [27, 28, 29, 30], "adjacent_pairs": [1, 2, 6], "broken": 2, "median_seconds": Infinity, "dips": [45, 51, 53, 54]}
 ```
 
 ## GENERATED TABLES: results/tables.md
 
 ## Summary
 
-| benchmark | iter | timeout (s) | LUTs at first TO | a% LUT | a% LUT +key storage | ‖k‖ LUT | a% eFPGA (IO-bound / logic-bound) | eFPGA bitstream |
-|---|---|---|---|---|---|---|---|---|
-| sin_s | 1 | 120.0 | 25 | 22.37 | 75.65 | 472 | 1838.28 / 1044.87 | 7040 |
-| sin_s | 2 | 120.0 | 25 | 71.66 | 326.31 | 2256 | 4089.93 / 1836.67 | 15552 |
-| square_s | 1 | 120.0 | 30 | 53.99 | 213.34 | 744 | 7761.66 / 3486.31 | 15552 |
-| square_s | 2 | 120.0 | 25 | 199.74 | 939.94 | 3456 | 13720.33 / 5410.54 | 27392 |
-| log2_s | 1 | 120.0 | 60 | 581.77 | 1536.19 | 712 | 48559.25 / 21801.07 | 15552 |
-| log2_s | 2 | 120.0 | 60 | 1073.59 | 3465.01 | 1784 | 33860.05 / 21800.0 | 10880 |
-| multiplier_s | 1 | 120.0 | 30 | 103.8 | 400.87 | 680 | 15831.85 / 7111.18 | 15552 |
-| multiplier_s | 2 | 120.0 | 25 | 242.16 | 1409.48 | 2672 | 21476.89 / 7106.25 | 21056 |
-| arbiter_s | 1 | 120.0 | 60 | 351.46 | 927.42 | 1088 | 42837.9 / 13368.77 | 34560 |
-| arbiter_s | 2 | 120.0 | 25 | 736.58 | 2049.44 | 2480 | 26027.32 / 8613.66 | 21056 |
-| sin | 1 | 180.0 | 5 | 1.5 | 4.28 | 80 | 146.49 / 146.49 | 1856 |
-| sin | 2 | 180.0 | 5 | 12.43 | 31.35 | 544 | 146.33 / 146.33 | 1856 |
-| arbiter | 1 | 180.0 | 25 | 3.14 | 8.84 | 400 | 232.13 / 131.92 | 7040 |
-| arbiter | 2 | 180.0 | 25 | 15.91 | 40.55 | 1728 | 516.3 / 231.71 | 15552 |
-| square | 1 | 180.0 | 5 | 0.54 | 1.5 | 104 | 38.97 / 38.97 | 1856 |
-| square | 2 | 180.0 | 5 | 2.17 | 5.58 | 368 | 38.93 / 38.93 | 1856 |
-| multiplier | 1 | 180.0 | 25 | 1.02 | 2.98 | 304 | 104.94 / 59.63 | 7040 |
-| multiplier | 2 | 180.0 | 5 | 1.34 | 3.4 | 320 | 27.13 / 27.13 | 1856 |
-| log2 | 1 | 180.0 | 5 | 0.39 | 1.08 | 120 | 24.33 / 24.33 | 1856 |
-| log2 | 2 | 180.0 | 5 | 2.94 | 7.38 | 768 | 24.29 / 24.29 | 1856 |
+| benchmark | iter | area back-end | timeout (s) | LUTs at first TO | gates redacted | a% LUT | a% LUT (unit) | a% LUT +key storage | ‖k‖ LUT (redundant outputs) | a% eFPGA (IO-bound / logic-bound, storage incl.) | eFPGA bitstream |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| sin_s | 1 | yosys | 120.0 | 25 | 92 | 22.37 | 15.37 | 75.65 | 472 (18) | 1838.28 / 1044.87 | 7040 |
+| sin_s | 2 | yosys | 120.0 | 25 | 173 | 71.66 | 86.07 | 326.31 | 2256 (23) | 4089.93 / 1836.67 | 15552 |
+| square_s | 1 | yosys | 120.0 | 30 | 120 | 53.99 | 45.47 | 213.34 | 744 (35) | 7761.66 / 3486.31 | 15552 |
+| square_s | 2 | yosys | 120.0 | 25 | 200 | 199.74 | 247.11 | 939.94 | 3456 (17) | 13720.33 / 5410.54 | 27392 |
+| log2_s | 1 | yosys | 120.0 | 60 | 227 | 581.77 | 208.89 | 1536.19 | 712 (22) | 48559.12 / 21800.94 | 15552 |
+| log2_s | 2 | yosys | 120.0 | 60 | 332 | 1073.59 | 609.74 | 3465.01 | 1784 (16) | 33859.38 / 21799.33 | 10880 |
+| multiplier_s | 1 | yosys | 120.0 | 30 | 120 | 103.8 | 88.82 | 400.87 | 680 (25) | 15831.85 / 7111.18 | 15552 |
+| multiplier_s | 2 | yosys | 120.0 | 25 | 197 | 242.16 | 408.29 | 1409.48 | 2672 (7) | 21476.89 / 7106.25 | 21056 |
+| arbiter_s | 1 | yosys | 120.0 | 90 | 315 | 462.15 | 167.62 | 1220.22 | 1432 (37) | 75867.18 / 13357.07 | 61056 |
+| arbiter_s | 2 | yosys | 120.0 | 25 | 157 | 736.58 | 349.78 | 2049.44 | 2480 (11) | 26027.32 / 8613.66 | 21056 |
+| sin | 1 | unit | 180.0 | 5 | 19 | 1.5 | 1.5 | 4.28 | 80 (4) | 146.49 / 146.49 | 1856 |
+| sin | 2 | unit | 180.0 | 5 | 31 | 12.43 | 12.43 | 31.35 | 544 (3) | 146.33 / 146.33 | 1856 |
+| arbiter | 1 | unit | 180.0 | 60 | 213 | 6.67 | 6.67 | 19.1 | 872 (21) | 1153.44 / 231.54 | 34560 |
+| arbiter | 2 | unit | 180.0 | 25 | 173 | 15.91 | 15.91 | 40.55 | 1728 (0) | 516.3 / 231.71 | 15552 |
+| square | 1 | unit | 180.0 | 5 | 18 | 0.54 | 0.54 | 1.5 | 104 (3) | 38.97 / 38.97 | 1856 |
+| square | 2 | unit | 180.0 | 5 | 31 | 2.17 | 2.17 | 5.58 | 368 (3) | 38.93 / 38.93 | 1856 |
+| multiplier | 1 | unit | 180.0 | 25 | 91 | 1.02 | 1.02 | 2.98 | 304 (13) | 104.94 / 59.63 | 7040 |
+| multiplier | 2 | unit | 180.0 | 5 | 25 | 1.34 | 1.34 | 3.4 | 320 (0) | 27.13 / 27.13 | 1856 |
+| log2 | 1 | unit | 180.0 | 5 | 20 | 0.39 | 0.39 | 1.08 | 120 (5) | 24.33 / 24.33 | 1856 |
+| log2 | 2 | unit | 180.0 | 5 | 40 | 2.94 | 2.94 | 7.38 | 768 (5) | 24.29 / 24.29 | 1856 |
 
-## SAT-time growth vs #LUTs (extrapolation to the paper's 24 h timeout)
+## SAT-time growth vs #LUTs (in-range fits)
 
-| benchmark | iter | #broken points | quadratic fit | exponential fit | k for 24 h (quad) | k for 24 h (exp) |
+| benchmark | iter | #broken points | k range | #TO points (censored, excluded) | power law t∝k^p (log-log R²) | exponential t∝e^(bk) (log R²) |
 |---|---|---|---|---|---|---|
-| log2_s | 1 | 4 | 0.001351·k² (R²=0.94) | 0.127·e^(0.075k) (R²=0.92) | 7998 | 179 |
-| log2_s | 2 | 4 | 0.01622·k² (R²=0.83) | 2.01·e^(0.0659k) (R²=0.85) | 2308 | 162 |
-| arbiter_s | 1 | 4 | 0.04344·k² (R²=0.98) | 0.817·e^(0.126k) (R²=0.93) | 1410 | 92 |
-| arbiter_s (Fig. 6 sweep, no stop) | 1 | 9 | 0.03642·k² (R²=0.99) | 1.52·e^(0.0925k) (R²=0.34) | 1540 | 118 |
+| log2_s | 1 | 4 | 5–35 | 1 | p = 1.19 (R²=0.97) | b = 0.0829/LUT (R²=1.00) |
+| log2_s | 2 | 4 | 5–35 | 1 | p = 1.56 (R²=0.98) | b = 0.107/LUT (R²=0.97) |
+| arbiter_s | 1 | 5 | 5–60 | 1 | p = 1.65 (R²=0.95) | b = 0.0788/LUT (R²=0.97) |
+| arbiter_s | 1 | 11 | 5–75 | 1 | p = 2.04 (R²=0.96) | b = 0.0752/LUT (R²=0.93) |
+
+Descriptive fits over the solved points only; not extrapolated beyond the measured k range.
 
 ## Detailed results
 
@@ -3170,12 +3627,12 @@ sub-circuits per iteration (iter0, iter1, iter2): [2868, 1567, 823]
 
 | iter | redact | a% | a% (unit model) | a% (+key storage) | ‖k‖ | ‖k‖ addressable ≥ | t (s) | DIPs | recovered key verified | correct-key equiv |
 |---|---|---|---|---|---|---|---|---|---|---|
-| 1 | 5 LUTs | 0.53 | 2.28 | 8.66 | 72 | 42 | 6.68 | 30 | True | True |
-| 1 | 25 LUTs | 22.37 | 15.37 | 75.65 | 472 | 377 | TO | 67 | - | True |
-| 2 | 5 LUTs | 3.85 | 8.17 | 29.13 | 224 | 96 | 6.67 | 52 | True | True |
-| 2 | 25 LUTs | 71.66 | 86.07 | 326.31 | 2256 | 1102 | TO | 30 | - | True |
-| 1 | 1 eFPGA, same logic as 25 LUTs: 61 LUT4, grid 4x4 (logic-bound 3x3) | 1838.28 (logic-bound 1044.87) | - | (storage included) | 7040 (logic-bound 4032; attacked 1885) | - | TO | 13 | - | True (bitstream ok: True) |
-| 2 | 1 eFPGA, same logic as 25 LUTs: 109 LUT4, grid 6x6 (logic-bound 4x4) | 4089.93 (logic-bound 1836.67) | - | (storage included) | 15552 (logic-bound 7040; attacked 3337) | - | TO | 13 | - | True (bitstream ok: True) |
+| 1 | 5 LUTs | 0.53 | 2.28 | 8.66 | 72 | 42 | 5.50 | 26 | True | True |
+| 1 | 25 LUTs | 22.37 | 15.37 | 75.65 | 472 | 377 | TO | 107 | - | True |
+| 2 | 5 LUTs | 3.85 | 8.17 | 29.13 | 224 | 96 | 6.63 | 48 | True | True |
+| 2 | 25 LUTs | 71.66 | 86.07 | 326.31 | 2256 | 1102 | TO | 33 | - | True |
+| 1 | 1 eFPGA, same logic as 25 LUTs: 61 LUT4, grid 4x4 (logic-bound 3x3) | 1838.28 (logic-bound 1044.87) | - | (storage included) | 7040 (logic-bound 4032; attacked 1885) | - | TO | 13 | - | True (programmed from bitstream ok: True) |
+| 2 | 1 eFPGA, same logic as 25 LUTs: 109 LUT4, grid 6x6 (logic-bound 4x4) | 4089.93 (logic-bound 1836.67) | - | (storage included) | 15552 (logic-bound 7040; attacked 3337) | - | TO | 12 | - | True (programmed from bitstream ok: True) |
 
 ### square_s  (inputs 16, outputs 32, logic gates 1551, base area 1241.954 um^2 [yosys], SAT timeout 120.0 s)
 
@@ -3183,13 +3640,13 @@ sub-circuits per iteration (iter0, iter1, iter2): [1561, 875, 464]
 
 | iter | redact | a% | a% (unit model) | a% (+key storage) | ‖k‖ | ‖k‖ addressable ≥ | t (s) | DIPs | recovered key verified | correct-key equiv |
 |---|---|---|---|---|---|---|---|---|---|---|
-| 1 | 5 LUTs | 10.02 | 7.84 | 37.44 | 128 | 82 | 67.85 | 30 | True | True |
-| 1 | 25 LUTs | 45.64 | 38.69 | 181.0 | 632 | 414 | 94.78 | 57 | True | True |
-| 1 | 30 LUTs | 53.99 | 45.47 | 213.34 | 744 | 470 | TO | 65 | - | True |
-| 2 | 5 LUTs | 89.25 | 64.53 | 281.15 | 896 | 626 | 58.73 | 111 | True | True |
+| 1 | 5 LUTs | 10.02 | 7.84 | 37.44 | 128 | 82 | 72.83 | 30 | True | True |
+| 1 | 25 LUTs | 45.64 | 38.69 | 181.0 | 632 | 414 | 90.11 | 56 | True | True |
+| 1 | 30 LUTs | 53.99 | 45.47 | 213.34 | 744 | 470 | TO | 60 | - | True |
+| 2 | 5 LUTs | 89.25 | 64.53 | 281.15 | 896 | 626 | 62.65 | 110 | True | True |
 | 2 | 25 LUTs | 199.74 | 247.11 | 939.94 | 3456 | 1594 | TO | 31 | - | True |
-| 1 | 1 eFPGA, same logic as 30 LUTs: 94 LUT4, grid 6x6 (logic-bound 4x4) | 7761.66 (logic-bound 3486.31) | - | (storage included) | 15552 (logic-bound 7040; attacked 2911) | - | TO | 11 | - | True (bitstream ok: True) |
-| 2 | 1 eFPGA, same logic as 25 LUTs: 133 LUT4, grid 8x8 (logic-bound 5x5) | 13720.33 (logic-bound 5410.54) | - | (storage included) | 27392 (logic-bound 10880; attacked 4060) | - | TO | 12 | - | True (bitstream ok: True) |
+| 1 | 1 eFPGA, same logic as 30 LUTs: 94 LUT4, grid 6x6 (logic-bound 4x4) | 7761.66 (logic-bound 3486.31) | - | (storage included) | 15552 (logic-bound 7040; attacked 2911) | - | TO | 12 | - | True (programmed from bitstream ok: True) |
+| 2 | 1 eFPGA, same logic as 25 LUTs: 133 LUT4, grid 8x8 (logic-bound 5x5) | 13720.33 (logic-bound 5410.54) | - | (storage included) | 27392 (logic-bound 10880; attacked 4060) | - | TO | 13 | - | True (programmed from bitstream ok: True) |
 
 ### log2_s  (inputs 24, outputs 15, logic gates 316, base area 198.436 um^2 [yosys], SAT timeout 120.0 s)
 
@@ -3197,18 +3654,18 @@ sub-circuits per iteration (iter0, iter1, iter2): [335, 205, 108]
 
 | iter | redact | a% | a% (unit model) | a% (+key storage) | ‖k‖ | ‖k‖ addressable ≥ | t (s) | DIPs | recovered key verified | correct-key equiv |
 |---|---|---|---|---|---|---|---|---|---|---|
-| 1 | 5 LUTs | 59.38 | 32.67 | 198.79 | 104 | 84 | 0.18 | 36 | True | True |
-| 1 | 25 LUTs | 209.52 | 94.56 | 638.47 | 320 | 261 | 0.86 | 86 | True | True |
-| 1 | 30 LUTs | 216.49 | 105.38 | 699.06 | 360 | 287 | 1.39 | 111 | True | True |
-| 1 | 35 LUTs | 244.1 | 116.42 | 780.29 | 400 | 317 | 1.51 | 115 | True | True |
+| 1 | 5 LUTs | 59.38 | 32.67 | 198.79 | 104 | 84 | 0.10 | 36 | True | True |
+| 1 | 25 LUTs | 209.52 | 94.56 | 638.47 | 320 | 261 | 0.56 | 92 | True | True |
+| 1 | 30 LUTs | 216.49 | 105.38 | 699.06 | 360 | 287 | 0.76 | 98 | True | True |
+| 1 | 35 LUTs | 244.1 | 116.42 | 780.29 | 400 | 317 | 1.31 | 132 | True | True |
 | 1 | 60 LUTs | 581.77 | 208.89 | 1536.19 | 712 | 577 | TO | 44 | - | True |
-| 2 | 5 LUTs | 222.52 | 103.51 | 608.58 | 288 | 223 | 2.74 | 167 | True | True |
-| 2 | 25 LUTs | 409.92 | 224.41 | 1300.0 | 664 | 456 | 9.79 | 234 | True | True |
-| 2 | 30 LUTs | 461.53 | 257.93 | 1491.02 | 768 | 528 | 18.41 | 299 | True | True |
-| 2 | 35 LUTs | 526.68 | 300.62 | 1727.75 | 896 | 592 | 17.20 | 264 | True | True |
-| 2 | 60 LUTs | 1073.59 | 609.74 | 3465.01 | 1784 | 1143 | TO | 269 | - | True |
-| 1 | 1 eFPGA, same logic as 60 LUTs: 85 LUT4, grid 6x6 (logic-bound 4x4) | 48559.25 (logic-bound 21801.07) | - | (storage included) | 15552 (logic-bound 7040; attacked 2620) | - | TO | 21 | - | True (bitstream ok: True) |
-| 2 | 1 eFPGA, same logic as 60 LUTs: 92 LUT4, grid 5x5 (logic-bound 4x4) | 33860.05 (logic-bound 21800.0) | - | (storage included) | 10880 (logic-bound 7040; attacked 2756) | - | TO | 21 | - | True (bitstream ok: True) |
+| 2 | 5 LUTs | 222.52 | 103.51 | 608.58 | 288 | 223 | 0.56 | 155 | True | True |
+| 2 | 25 LUTs | 409.92 | 224.41 | 1300.0 | 664 | 456 | 7.29 | 261 | True | True |
+| 2 | 30 LUTs | 461.53 | 257.93 | 1491.02 | 768 | 528 | 6.88 | 252 | True | True |
+| 2 | 35 LUTs | 526.68 | 300.62 | 1727.75 | 896 | 592 | 14.45 | 271 | True | True |
+| 2 | 60 LUTs | 1073.59 | 609.74 | 3465.01 | 1784 | 1143 | TO | 289 | - | True |
+| 1 | 1 eFPGA, same logic as 60 LUTs: 85 LUT4, grid 6x6 (logic-bound 4x4) | 48559.12 (logic-bound 21800.94) | - | (storage included) | 15552 (logic-bound 7040; attacked 2620) | - | TO | 21 | - | True (programmed from bitstream ok: True) |
+| 2 | 1 eFPGA, same logic as 60 LUTs: 92 LUT4, grid 5x5 (logic-bound 4x4) | 33859.38 (logic-bound 21799.33) | - | (storage included) | 10880 (logic-bound 7040; attacked 2756) | - | TO | 23 | - | True (programmed from bitstream ok: True) |
 
 ### multiplier_s  (inputs 20, outputs 20, logic gates 722, base area 608.874 um^2 [yosys], SAT timeout 120.0 s)
 
@@ -3216,13 +3673,13 @@ sub-circuits per iteration (iter0, iter1, iter2): [722, 394, 207]
 
 | iter | redact | a% | a% (unit model) | a% (+key storage) | ‖k‖ | ‖k‖ addressable ≥ | t (s) | DIPs | recovered key verified | correct-key equiv |
 |---|---|---|---|---|---|---|---|---|---|---|
-| 1 | 5 LUTs | 16.51 | 18.04 | 75.93 | 136 | 86 | 0.45 | 26 | True | True |
-| 1 | 25 LUTs | 89.21 | 76.49 | 344.34 | 584 | 410 | 15.40 | 64 | True | True |
-| 1 | 30 LUTs | 103.8 | 88.82 | 400.87 | 680 | 482 | TO | 31 | - | True |
-| 2 | 5 LUTs | 54.48 | 113.7 | 376.02 | 736 | 276 | 5.91 | 97 | True | True |
-| 2 | 25 LUTs | 242.16 | 408.29 | 1409.48 | 2672 | 1065 | TO | 37 | - | True |
-| 1 | 1 eFPGA, same logic as 30 LUTs: 88 LUT4, grid 6x6 (logic-bound 4x4) | 15831.85 (logic-bound 7111.18) | - | (storage included) | 15552 (logic-bound 7040; attacked 2719) | - | TO | 15 | - | True (bitstream ok: True) |
-| 2 | 1 eFPGA, same logic as 25 LUTs: 115 LUT4, grid 7x7 (logic-bound 4x4) | 21476.89 (logic-bound 7106.25) | - | (storage included) | 21056 (logic-bound 7040; attacked 3487) | - | TO | 17 | - | True (bitstream ok: True) |
+| 1 | 5 LUTs | 16.51 | 18.04 | 75.93 | 136 | 86 | 0.31 | 33 | True | True |
+| 1 | 25 LUTs | 89.21 | 76.49 | 344.34 | 584 | 410 | 15.59 | 60 | True | True |
+| 1 | 30 LUTs | 103.8 | 88.82 | 400.87 | 680 | 482 | TO | 36 | - | True |
+| 2 | 5 LUTs | 54.48 | 113.7 | 376.02 | 736 | 276 | 3.37 | 100 | True | True |
+| 2 | 25 LUTs | 242.16 | 408.29 | 1409.48 | 2672 | 1065 | TO | 38 | - | True |
+| 1 | 1 eFPGA, same logic as 30 LUTs: 88 LUT4, grid 6x6 (logic-bound 4x4) | 15831.85 (logic-bound 7111.18) | - | (storage included) | 15552 (logic-bound 7040; attacked 2719) | - | TO | 16 | - | True (programmed from bitstream ok: True) |
+| 2 | 1 eFPGA, same logic as 25 LUTs: 115 LUT4, grid 7x7 (logic-bound 4x4) | 21476.89 (logic-bound 7106.25) | - | (storage included) | 21056 (logic-bound 7040; attacked 3487) | - | TO | 15 | - | True (programmed from bitstream ok: True) |
 
 ### arbiter_s  (inputs 64, outputs 33, logic gates 893, base area 502.474 um^2 [yosys], SAT timeout 120.0 s)
 
@@ -3230,15 +3687,16 @@ sub-circuits per iteration (iter0, iter1, iter2): [926, 493, 262]
 
 | iter | redact | a% | a% (unit model) | a% (+key storage) | ‖k‖ | ‖k‖ addressable ≥ | t (s) | DIPs | recovered key verified | correct-key equiv |
 |---|---|---|---|---|---|---|---|---|---|---|
-| 1 | 5 LUTs | 42.4 | 11.55 | 93.22 | 96 | 74 | 1.44 | 72 | True | True |
-| 1 | 25 LUTs | 189.99 | 65.79 | 477.98 | 544 | 277 | 21.65 | 253 | True | True |
-| 1 | 30 LUTs | 208.36 | 75.18 | 538.7 | 624 | 307 | 38.58 | 334 | True | True |
-| 1 | 35 LUTs | 233.4 | 84.62 | 606.09 | 704 | 337 | 56.40 | 392 | True | True |
-| 1 | 60 LUTs | 351.46 | 129.38 | 927.42 | 1088 | 456 | TO | 474 | - | True |
-| 2 | 5 LUTs | 150.56 | 60.06 | 379.25 | 432 | 252 | 41.98 | 389 | True | True |
-| 2 | 25 LUTs | 736.58 | 349.78 | 2049.44 | 2480 | 746 | TO | 331 | - | True |
-| 1 | 1 eFPGA, same logic as 60 LUTs: 154 LUT4, grid 9x9 (logic-bound 5x5) | 42837.9 (logic-bound 13368.77) | - | (storage included) | 34560 (logic-bound 10880; attacked 4720) | - | TO | 41 | - | True (bitstream ok: True) |
-| 2 | 1 eFPGA, same logic as 25 LUTs: 102 LUT4, grid 7x7 (logic-bound 4x4) | 26027.32 (logic-bound 8613.66) | - | (storage included) | 21056 (logic-bound 7040; attacked 3123) | - | TO | 30 | - | True (bitstream ok: True) |
+| 1 | 5 LUTs | 42.4 | 11.55 | 93.22 | 96 | 74 | 0.71 | 68 | True | True |
+| 1 | 25 LUTs | 189.99 | 65.79 | 477.98 | 544 | 277 | 5.22 | 273 | True | True |
+| 1 | 30 LUTs | 208.36 | 75.18 | 538.7 | 624 | 307 | 8.28 | 320 | True | True |
+| 1 | 35 LUTs | 233.4 | 84.62 | 606.09 | 704 | 337 | 14.10 | 387 | True | True |
+| 1 | 60 LUTs | 351.46 | 129.38 | 927.42 | 1088 | 456 | 54.86 | 565 | True | True |
+| 1 | 90 LUTs | 462.15 | 167.62 | 1220.22 | 1432 | 570 | TO | 629 | - | True |
+| 2 | 5 LUTs | 150.56 | 60.06 | 379.25 | 432 | 252 | 5.90 | 385 | True | True |
+| 2 | 25 LUTs | 736.58 | 349.78 | 2049.44 | 2480 | 746 | TO | 530 | - | True |
+| 1 | 1 eFPGA, same logic as 90 LUTs: 197 LUT4, grid 12x12 (logic-bound 5x5) | 75867.18 (logic-bound 13357.07) | - | (storage included) | 61056 (logic-bound 10880; attacked 6053) | - | TO | 39 | - | True (programmed from bitstream ok: True) |
+| 2 | 1 eFPGA, same logic as 25 LUTs: 102 LUT4, grid 7x7 (logic-bound 4x4) | 26027.32 (logic-bound 8613.66) | - | (storage included) | 21056 (logic-bound 7040; attacked 3123) | - | TO | 31 | - | True (programmed from bitstream ok: True) |
 
 ### sin  (inputs 24, outputs 25, logic gates 5416, base area 7648.032 um^2 [unit], SAT timeout 180.0 s)
 
@@ -3246,10 +3704,10 @@ sub-circuits per iteration (iter0, iter1, iter2): [5428, 2978, 1574]
 
 | iter | redact | a% | a% (unit model) | a% (+key storage) | ‖k‖ | ‖k‖ addressable ≥ | t (s) | DIPs | recovered key verified | correct-key equiv |
 |---|---|---|---|---|---|---|---|---|---|---|
-| 1 | 5 LUTs | 1.5 | 1.5 | 4.28 | 80 | 52 | TO | 21 | - | True |
-| 2 | 5 LUTs | 12.43 | 12.43 | 31.35 | 544 | 296 | TO | 64 | - | True |
-| 1 | 1 eFPGA, same logic as 5 LUTs: 10 LUT4, grid 2x2 (logic-bound 2x2) | 146.49 (logic-bound 146.49) | - | (storage included) | 1856 (logic-bound 1856; attacked 310) | - | TO | 72 | - | True (bitstream ok: True) |
-| 2 | 1 eFPGA, same logic as 5 LUTs: 20 LUT4, grid 2x2 (logic-bound 2x2) | 146.33 (logic-bound 146.33) | - | (storage included) | 1856 (logic-bound 1856; attacked 617) | - | TO | 23 | - | True (bitstream ok: True) |
+| 1 | 5 LUTs | 1.5 | 1.5 | 4.28 | 80 | 52 | TO | 19 | - | True |
+| 2 | 5 LUTs | 12.43 | 12.43 | 31.35 | 544 | 296 | TO | 61 | - | True |
+| 1 | 1 eFPGA, same logic as 5 LUTs: 10 LUT4, grid 2x2 (logic-bound 2x2) | 146.49 (logic-bound 146.49) | - | (storage included) | 1856 (logic-bound 1856; attacked 310) | - | TO | 71 | - | True (programmed from bitstream ok: True) |
+| 2 | 1 eFPGA, same logic as 5 LUTs: 20 LUT4, grid 2x2 (logic-bound 2x2) | 146.33 (logic-bound 146.33) | - | (storage included) | 1856 (logic-bound 1856; attacked 617) | - | TO | 22 | - | True (programmed from bitstream ok: True) |
 
 ### arbiter  (inputs 256, outputs 129, logic gates 11839, base area 18657.772 um^2 [unit], SAT timeout 180.0 s)
 
@@ -3257,12 +3715,13 @@ sub-circuits per iteration (iter0, iter1, iter2): [12095, 6060, 3077]
 
 | iter | redact | a% | a% (unit model) | a% (+key storage) | ‖k‖ | ‖k‖ addressable ≥ | t (s) | DIPs | recovered key verified | correct-key equiv |
 |---|---|---|---|---|---|---|---|---|---|---|
-| 1 | 5 LUTs | 0.63 | 0.63 | 1.77 | 80 | 80 | 10.07 | 70 | True | True |
-| 1 | 25 LUTs | 3.14 | 3.14 | 8.84 | 400 | 400 | TO | 226 | - | True |
-| 2 | 5 LUTs | 2.93 | 2.93 | 7.49 | 320 | 288 | 143.67 | 249 | True | True |
-| 2 | 25 LUTs | 15.91 | 15.91 | 40.55 | 1728 | 1472 | TO | 214 | - | True |
-| 1 | 1 eFPGA, same logic as 25 LUTs: 61 LUT4, grid 4x4 (logic-bound 3x3) | 232.13 (logic-bound 131.92) | - | (storage included) | 7040 (logic-bound 4032; attacked 1858) | - | TO | 31 | - | True (bitstream ok: True) |
-| 2 | 1 eFPGA, same logic as 25 LUTs: 76 LUT4, grid 6x6 (logic-bound 4x4) | 516.3 (logic-bound 231.71) | - | (storage included) | 15552 (logic-bound 7040; attacked 2296) | - | TO | 38 | - | True (bitstream ok: True) |
+| 1 | 5 LUTs | 0.63 | 0.63 | 1.77 | 80 | 80 | 3.60 | 58 | True | True |
+| 1 | 25 LUTs | 3.14 | 3.14 | 8.84 | 400 | 400 | 40.72 | 348 | True | True |
+| 1 | 60 LUTs | 6.67 | 6.67 | 19.1 | 872 | 872 | TO | 771 | - | True |
+| 2 | 5 LUTs | 2.93 | 2.93 | 7.49 | 320 | 288 | 19.14 | 255 | True | True |
+| 2 | 25 LUTs | 15.91 | 15.91 | 40.55 | 1728 | 1472 | TO | 1083 | - | True |
+| 1 | 1 eFPGA, same logic as 60 LUTs: 120 LUT4, grid 9x9 (logic-bound 4x4) | 1153.44 (logic-bound 231.54) | - | (storage included) | 34560 (logic-bound 7040; attacked 3687) | - | TO | 25 | - | True (programmed from bitstream ok: True) |
+| 2 | 1 eFPGA, same logic as 25 LUTs: 76 LUT4, grid 6x6 (logic-bound 4x4) | 516.3 (logic-bound 231.71) | - | (storage included) | 15552 (logic-bound 7040; attacked 2296) | - | TO | 40 | - | True (programmed from bitstream ok: True) |
 
 ### square  (inputs 64, outputs 128, logic gates 18485, base area 28753.536 um^2 [unit], SAT timeout 180.0 s)
 
@@ -3270,10 +3729,10 @@ sub-circuits per iteration (iter0, iter1, iter2): [18488, 10153, 5437]
 
 | iter | redact | a% | a% (unit model) | a% (+key storage) | ‖k‖ | ‖k‖ addressable ≥ | t (s) | DIPs | recovered key verified | correct-key equiv |
 |---|---|---|---|---|---|---|---|---|---|---|
-| 1 | 5 LUTs | 0.54 | 0.54 | 1.5 | 104 | 104 | TO | 24 | - | True |
-| 2 | 5 LUTs | 2.17 | 2.17 | 5.58 | 368 | 368 | TO | 72 | - | True |
-| 1 | 1 eFPGA, same logic as 5 LUTs: 13 LUT4, grid 2x2 (logic-bound 2x2) | 38.97 (logic-bound 38.97) | - | (storage included) | 1856 (logic-bound 1856; attacked 403) | - | TO | 40 | - | True (bitstream ok: True) |
-| 2 | 1 eFPGA, same logic as 5 LUTs: 19 LUT4, grid 2x2 (logic-bound 2x2) | 38.93 (logic-bound 38.93) | - | (storage included) | 1856 (logic-bound 1856; attacked 589) | - | TO | 26 | - | True (bitstream ok: True) |
+| 1 | 5 LUTs | 0.54 | 0.54 | 1.5 | 104 | 104 | TO | 26 | - | True |
+| 2 | 5 LUTs | 2.17 | 2.17 | 5.58 | 368 | 368 | TO | 76 | - | True |
+| 1 | 1 eFPGA, same logic as 5 LUTs: 13 LUT4, grid 2x2 (logic-bound 2x2) | 38.97 (logic-bound 38.97) | - | (storage included) | 1856 (logic-bound 1856; attacked 403) | - | TO | 44 | - | True (programmed from bitstream ok: True) |
+| 2 | 1 eFPGA, same logic as 5 LUTs: 19 LUT4, grid 2x2 (logic-bound 2x2) | 38.93 (logic-bound 38.93) | - | (storage included) | 1856 (logic-bound 1856; attacked 589) | - | TO | 28 | - | True (programmed from bitstream ok: True) |
 
 ### multiplier  (inputs 128, outputs 128, logic gates 27062, base area 41265.112 um^2 [unit], SAT timeout 180.0 s)
 
@@ -3281,11 +3740,11 @@ sub-circuits per iteration (iter0, iter1, iter2): [27187, 14793, 7550]
 
 | iter | redact | a% | a% (unit model) | a% (+key storage) | ‖k‖ | ‖k‖ addressable ≥ | t (s) | DIPs | recovered key verified | correct-key equiv |
 |---|---|---|---|---|---|---|---|---|---|---|
-| 1 | 5 LUTs | 0.28 | 0.28 | 0.79 | 80 | 44 | 110.43 | 12 | True | True |
-| 1 | 25 LUTs | 1.02 | 1.02 | 2.98 | 304 | 156 | TO | 21 | - | True |
-| 2 | 5 LUTs | 1.34 | 1.34 | 3.4 | 320 | 200 | TO | 45 | - | True |
-| 1 | 1 eFPGA, same logic as 25 LUTs: 38 LUT4, grid 4x4 (logic-bound 3x3) | 104.94 (logic-bound 59.63) | - | (storage included) | 7040 (logic-bound 4032; attacked 1178) | - | TO | 17 | - | True (bitstream ok: True) |
-| 2 | 1 eFPGA, same logic as 5 LUTs: 10 LUT4, grid 2x2 (logic-bound 2x2) | 27.13 (logic-bound 27.13) | - | (storage included) | 1856 (logic-bound 1856; attacked 310) | - | TO | 35 | - | True (bitstream ok: True) |
+| 1 | 5 LUTs | 0.28 | 0.28 | 0.79 | 80 | 44 | 150.76 | 13 | True | True |
+| 1 | 25 LUTs | 1.02 | 1.02 | 2.98 | 304 | 156 | TO | 23 | - | True |
+| 2 | 5 LUTs | 1.34 | 1.34 | 3.4 | 320 | 200 | TO | 57 | - | True |
+| 1 | 1 eFPGA, same logic as 25 LUTs: 38 LUT4, grid 4x4 (logic-bound 3x3) | 104.94 (logic-bound 59.63) | - | (storage included) | 7040 (logic-bound 4032; attacked 1178) | - | TO | 19 | - | True (programmed from bitstream ok: True) |
+| 2 | 1 eFPGA, same logic as 5 LUTs: 10 LUT4, grid 2x2 (logic-bound 2x2) | 27.13 (logic-bound 27.13) | - | (storage included) | 1856 (logic-bound 1856; attacked 310) | - | TO | 39 | - | True (programmed from bitstream ok: True) |
 
 ### log2  (inputs 32, outputs 32, logic gates 32060, base area 46046.728 um^2 [unit], SAT timeout 180.0 s)
 
@@ -3293,7 +3752,23 @@ sub-circuits per iteration (iter0, iter1, iter2): [32092, 17622, 9091]
 
 | iter | redact | a% | a% (unit model) | a% (+key storage) | ‖k‖ | ‖k‖ addressable ≥ | t (s) | DIPs | recovered key verified | correct-key equiv |
 |---|---|---|---|---|---|---|---|---|---|---|
-| 1 | 5 LUTs | 0.39 | 0.39 | 1.08 | 120 | 90 | TO | 18 | - | True |
-| 2 | 5 LUTs | 2.94 | 2.94 | 7.38 | 768 | 424 | TO | 63 | - | True |
-| 1 | 1 eFPGA, same logic as 5 LUTs: 19 LUT4, grid 2x2 (logic-bound 2x2) | 24.33 (logic-bound 24.33) | - | (storage included) | 1856 (logic-bound 1856; attacked 577) | - | TO | 19 | - | True (bitstream ok: True) |
-| 2 | 1 eFPGA, same logic as 5 LUTs: 28 LUT4, grid 2x2 (logic-bound 2x2) | 24.29 (logic-bound 24.29) | - | (storage included) | 1856 (logic-bound 1856; attacked 856) | - | TO | 15 | - | True (bitstream ok: True) |
+| 1 | 5 LUTs | 0.39 | 0.39 | 1.08 | 120 | 90 | TO | 16 | - | True |
+| 2 | 5 LUTs | 2.94 | 2.94 | 7.38 | 768 | 424 | TO | 66 | - | True |
+| 1 | 1 eFPGA, same logic as 5 LUTs: 19 LUT4, grid 2x2 (logic-bound 2x2) | 24.33 (logic-bound 24.33) | - | (storage included) | 1856 (logic-bound 1856; attacked 577) | - | TO | 19 | - | True (programmed from bitstream ok: True) |
+| 2 | 1 eFPGA, same logic as 5 LUTs: 28 LUT4, grid 2x2 (logic-bound 2x2) | 24.29 (logic-bound 24.29) | - | (storage included) | 1856 (logic-bound 1856; attacked 856) | - | TO | 14 | - | True (programmed from bitstream ok: True) |
+
+## Selection ablation (RoCGC vs score-only vs random)
+
+Equal key budget of 512 bits per strategy, iter1, 120.0 s timeout, run alone (serially). rocgc/score are deterministic and were attacked twice; random uses one run per seed.
+
+| benchmark | strategy | runs | k | ‖k‖ | adjacent pairs | broken / runs | t (s) per run | DIPs per run |
+|---|---|---|---|---|---|---|---|---|
+| multiplier_s | rocgc | 2 | 21 | 520 | 0 | 2/2 | 5.21/4.56 | 57/57 |
+| multiplier_s | score | 2 | 20 | 512 | 11 | 2/2 | 3.75/3.60 | 64/64 |
+| multiplier_s | random | 4 | 30/27/29 | 520/512 | 6/5/3/9 | 3/4 | TO/24.87/3.85/5.28 | 29/49/52/75 |
+| arbiter_s | rocgc | 2 | 23 | 512 | 0 | 2/2 | 4.92/4.68 | 251/251 |
+| arbiter_s | score | 2 | 24 | 520 | 19 | 2/2 | 28.20/26.33 | 463/463 |
+| arbiter_s | random | 4 | 38/39/40/35 | 512/520 | 8/6 | 4/4 | 5.16/5.56/3.75/5.09 | 256/370/255/268 |
+| square_s | rocgc | 2 | 20 | 512 | 0 | 2/2 | 118.67/113.18 | 62/62 |
+| square_s | score | 2 | 20 | 520 | 6 | 0/2 | TO/TO | 67/67 |
+| square_s | random | 4 | 29/28/30/27 | 520/512 | 1/2/6 | 2/4 | 61.51/TO/76.34/TO | 45/51/53/54 |

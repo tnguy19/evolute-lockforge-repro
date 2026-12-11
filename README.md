@@ -32,7 +32,7 @@ judge LLM that sees only the code (LLM-B).
 ## Install
 
 ```bash
-python -m pip install -r requirements.txt     # python-sat, networkx, pytest, matplotlib, yowasp-yosys (optional)
+python -m pip install -r requirements.txt     # python-sat, networkx, pytest, matplotlib, yowasp-yosys (default area back-end)
 ```
 
 Python 3.10 or newer. `yowasp-yosys` is a pip-packaged WebAssembly build of Yosys and ABC. It's only
@@ -41,7 +41,7 @@ needed for `--area yosys` and for regenerating the scaled benchmarks.
 ## Run
 
 ```bash
-# 1. tests (22 tests, about 1.5 min)
+# 1. tests (32 tests, about 1.5 min)
 python -m pytest -q tests
 
 # 2. inspect the splitter on c17 (paper Fig. 5)
@@ -65,7 +65,7 @@ python -m evolute table2 benchmarks/scaled/arbiter_s.aig --ks 5 10 15 20 25 30 3
 python scripts/make_tables.py results/table2_scaled.json results/table2_epfl_*.json --md results/tables.md \
        --fig6 results/fig6_arbiter_s.json --png results/fig6_arbiter_s.png
 
-# or simply run everything (4 parallel jobs, ~1.5 h): scripts/run_all.sh
+# or simply run everything (4 parallel jobs, then the ablation alone, ~2 h): scripts/run_all.sh
 
 # 7. regenerate the scaled benchmarks, or the judge's code bundle
 python scripts/gen_scaled_benchmarks.py
@@ -73,7 +73,10 @@ python scripts/make_judge_bundle.py
 ```
 
 Useful flags for `table2`: `--iters 1 2`, `--ks …`, `--strategy rocgc|score|random` (ablation),
-`--max-inputs 8` (largest LUT), `--w-ckt 0.5`, `--no-stop` (don't stop at the first timeout).
+`--max-inputs 8` (largest LUT), `--w-ckt 0.5`, `--no-stop` (don't stop at the first timeout),
+`--fold-outputs` (outputs with the same or complemented truth table become BUF/NOT instead of a second LUT).
+
+Selection ablation at an equal key budget: `python scripts/ablation_selection.py BENCH... --budget 512 --timeout 120 --out results/ablation_selection.json`.
 
 ## Plugging in the original tools, PDK or benchmarks
 
@@ -84,6 +87,7 @@ Each substitute is a named back-end, so the core flow doesn't change when you sw
 # commercial synthesis + your foundry PDK: the script gets a Verilog file and prints AREA=<float>
 EVOLUTE_AREA_CMD="./my_dc_area.sh"  python -m evolute table2 ... --area command
 # OpenFPGA (or a commercial eFPGA compiler): gets region.bench, prints JSON {luts,clbs,grid,ios,area,routing_share,bitstream_bits}
+# (optional grid_logic/area_logic/bitstream_logic; they default to the implemented fabric)
 EVOLUTE_OPENFPGA_CMD="./run_openfpga.sh" python -m evolute table2 ... --efpga openfpga
 # the original SAT-attack binary: gets locked.bench oracle.bench timeout, prints broken|timeout
 EVOLUTE_ATTACK_CMD="./sld_wrapper.sh" python -m evolute table2 ... --attack command --timeout 86400
@@ -96,15 +100,16 @@ EVOLUTE_ATTACK_CMD="./sld_wrapper.sh" python -m evolute table2 ... --attack comm
 |---|---|---|
 | Forethought (LLM-A + PDF) | Overview, 12 core concepts, and the gaps the paper leaves open | `docs/agent_logs/llm_a/01_forethought.md` |
 | Implementation (LLM-A) | Python code generated and run locally on c17, the scaled set and EPFL | `docs/agent_logs/llm_a/02_implementation.md` |
-| Refinement loop (LLM-A) | B/C/S/R/P YAML, a concept-to-code check, local runs, and every error and fix | `docs/agent_logs/llm_a/03_refinement.md`, `judge/bcsrp_checklist.yaml` |
+| Refinement loop (LLM-A) | B/C/S/R/P YAML, a concept-to-code check, local runs, and every error and fix; two more rounds driven by the judge | `docs/agent_logs/llm_a/03_refinement.md`, `04_refinement_round2.md`, `05_refinement_round3.md`, `judge/bcsrp_checklist.yaml` |
 | Validation (LLM-B, code only) | Separate chat with a different model: explanation, T/F exam, explanation comparison, B/C/S/R/P score | `judge/JUDGE_PROMPTS.md`, `docs/agent_logs/llm_b/` |
 
 * **LLM-A:** Claude Opus 5.5 (`claude-opus-5-5`), running as a Claude Code agent with both PDFs.
 * **LLM-B:** a separate chat with a different model that never sees the paper (see `docs/agent_logs/llm_b/`).
 * Targets: judge Score ≥ 8, T/F ≥ 8/10, and all local runs passing.
-* **Round 1 result: Score 8/10 (B 0.8, C 1.0, S 1.0, R 0.5, P 0), T/F 10/10, comparison SIMILAR.** Both targets were met.
-  The judge's findings drove refinement round 2 (`docs/agent_logs/llm_a/04_refinement_round2.md`). Bundles
-  for each round are in `judge/round*/`.
+* **Round 1: Score 8/10 (B 0.8, C 1.0, S 1.0, R 0.5, P 0), T/F 10/10, SIMILAR. Round 2 (fresh chat):
+  Score 9/10 (B 0.8, C 1.0, S 1.0, R 1.0, P 0), T/F 10/10, SIMILAR.** Both targets were met in both rounds.
+  The judge's findings drove refinement rounds 2 and 3 (`docs/agent_logs/llm_a/04_refinement_round2.md`,
+  `05_refinement_round3.md`). Bundles for each round are in `judge/round*/`.
 
 ## Repository layout
 

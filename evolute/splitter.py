@@ -4,7 +4,10 @@
 ``iter j`` : every sub-circuit of ``iter j-1`` that is not yet processed is merged
              with the adjacent, still unprocessed sub-circuit of *minimum connection
              category* (``GetMinConnectCate``); both are then marked processed, so each
-             sub-circuit is touched at most once per iteration -> O(n) per iteration.
+             sub-circuit is touched at most once per iteration (the paper's O(n) counts
+             these visits).  Each visit also scores its candidate partners with
+             ``_merged_ports`` (O(|a|+|b|) ports), so the real cost per iteration is
+             O(sum over sub-circuits of degree x size), near-linear on these netlists.
 ``iterN``  : the whole IP is one sub-circuit (= eFPGA-style coarse redaction).
 
 After every iteration the boundary nodes are (re)defined (Alg. 1 l.10-16): a
@@ -159,7 +162,8 @@ def split_iteration(circuit: Circuit, prev: Partition) -> Partition:
     ``rank[a]``) or every other successor of ``a`` ranks after ``b`` (merged node
     takes ``rank[b]``).  Either condition implies there is no second path
     ``a -> x -> ... -> b`` and keeps the ranking valid, so each candidate costs
-    O(degree) and an iteration stays O(n) as stated in the paper.
+    O(degree) for the loop check; port counting adds O(|a|+|b|) per candidate (see
+    the module docstring: O(n) visits, not O(n) work).
     """
     topo = {n: i for i, n in enumerate(circuit.topo_order())}
     fo = circuit.fanouts()

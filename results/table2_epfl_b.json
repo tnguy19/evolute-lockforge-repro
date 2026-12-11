@@ -30,6 +30,7 @@
    "area": "unit",
    "efpga": "python",
    "attack": "pysat",
+   "fold_outputs": false,
    "stop_at_timeout": true,
    "fabric": {
     "K": 4,
@@ -56,8 +57,8 @@
     "correct_key_equivalent": true,
     "attack": {
      "status": "broken",
-     "seconds": 110.432,
-     "iterations": 12,
+     "seconds": 150.759,
+     "iterations": 13,
      "key_correct": true,
      "notes": []
     },
@@ -77,7 +78,9 @@
      2
     ],
     "gates_redacted": 21,
-    "seconds": 368.32,
+    "redundant_outputs": 5,
+    "key_bits_folded": 40,
+    "seconds": 357.61,
     "sids": [
      7219,
      7389,
@@ -99,8 +102,8 @@
     "correct_key_equivalent": true,
     "attack": {
      "status": "timeout",
-     "seconds": 180.044,
-     "iterations": 21,
+     "seconds": 180.008,
+     "iterations": 23,
      "key_correct": null,
      "notes": []
     },
@@ -160,7 +163,9 @@
      1
     ],
     "gates_redacted": 91,
-    "seconds": 296.2,
+    "redundant_outputs": 13,
+    "key_bits_folded": 200,
+    "seconds": 340.9,
     "sids": [
      7219,
      7389,
@@ -202,8 +207,8 @@
     "correct_key_equivalent": true,
     "attack": {
      "status": "timeout",
-     "seconds": 180.037,
-     "iterations": 45,
+     "seconds": 180.041,
+     "iterations": 57,
      "key_correct": null,
      "notes": []
     },
@@ -223,7 +228,9 @@
      2
     ],
     "gates_redacted": 25,
-    "seconds": 211.5,
+    "redundant_outputs": 0,
+    "key_bits_folded": 320,
+    "seconds": 222.39,
     "sids": [
      151,
      330,
@@ -258,11 +265,11 @@
     "key_bits_logic_bound": 4032,
     "attack_key_bits": 1178,
     "correct_key_equivalent": true,
-    "bitstream_generated_and_checked": true,
+    "programmed_from_bitstream_equivalent": true,
     "attack": {
      "status": "timeout",
-     "seconds": 180.01,
-     "iterations": 17,
+     "seconds": 180.024,
+     "iterations": 19,
      "key_correct": null,
      "notes": []
     }
@@ -291,17 +298,17 @@
     "key_bits_logic_bound": 1856,
     "attack_key_bits": 310,
     "correct_key_equivalent": true,
-    "bitstream_generated_and_checked": true,
+    "programmed_from_bitstream_equivalent": true,
     "attack": {
      "status": "timeout",
-     "seconds": 180.024,
-     "iterations": 35,
+     "seconds": 180.141,
+     "iterations": 39,
      "key_correct": null,
      "notes": []
     }
    }
   ],
-  "seconds": 1242.3
+  "seconds": 1288.2
  },
  {
   "benchmark": "log2",
@@ -334,6 +341,7 @@
    "area": "unit",
    "efpga": "python",
    "attack": "pysat",
+   "fold_outputs": false,
    "stop_at_timeout": true,
    "fabric": {
     "K": 4,
@@ -360,8 +368,8 @@
     "correct_key_equivalent": true,
     "attack": {
      "status": "timeout",
-     "seconds": 180.213,
-     "iterations": 18,
+     "seconds": 180.084,
+     "iterations": 16,
      "key_correct": null,
      "notes": []
     },
@@ -381,7 +389,9 @@
      3
     ],
     "gates_redacted": 20,
-    "seconds": 344.77,
+    "redundant_outputs": 5,
+    "key_bits_folded": 80,
+    "seconds": 420.33,
     "sids": [
      2057,
      2354,
@@ -403,8 +413,8 @@
     "correct_key_equivalent": true,
     "attack": {
      "status": "timeout",
-     "seconds": 180.035,
-     "iterations": 63,
+     "seconds": 180.02,
+     "iterations": 66,
      "key_correct": null,
      "notes": []
     },
@@ -424,7 +434,9 @@
      4
     ],
     "gates_redacted": 40,
-    "seconds": 230.54,
+    "redundant_outputs": 5,
+    "key_bits_folded": 608,
+    "seconds": 250.35,
     "sids": [
      2012,
      2337,
@@ -459,10 +471,10 @@
     "key_bits_logic_bound": 1856,
     "attack_key_bits": 577,
     "correct_key_equivalent": true,
-    "bitstream_generated_and_checked": true,
+    "programmed_from_bitstream_equivalent": true,
     "attack": {
      "status": "timeout",
-     "seconds": 180.007,
+     "seconds": 180.009,
      "iterations": 19,
      "key_correct": null,
      "notes": []
@@ -492,16 +504,16 @@
     "key_bits_logic_bound": 1856,
     "attack_key_bits": 856,
     "correct_key_equivalent": true,
-    "bitstream_generated_and_checked": true,
+    "programmed_from_bitstream_equivalent": true,
     "attack": {
      "status": "timeout",
-     "seconds": 180.007,
-     "iterations": 15,
+     "seconds": 180.006,
+     "iterations": 14,
      "key_correct": null,
      "notes": []
     }
    }
   ],
-  "seconds": 941.6
+  "seconds": 1039.6
  }
 ]
