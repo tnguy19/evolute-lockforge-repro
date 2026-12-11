@@ -108,7 +108,8 @@ EVOLUTE_ATTACK_CMD="./sld_wrapper.sh" python -m evolute table2 ... --attack comm
   Deviation from LockForge: the paper recommends a *different* model as judge (cross-model judging). Here the judge was the same model family as the coder (Claude Opus), so isolation comes only from separate chats with no shared context and no paper, not from a different model. Shared model biases between coder and judge cannot be ruled out.
 * Targets: judge Score ≥ 8, T/F ≥ 8/10, and all local runs passing.
 * **Round 1: Score 8/10 (B 0.8, C 1.0, S 1.0, R 0.5, P 0), T/F 10/10, SIMILAR. Round 2 (fresh chat):
-  Score 9/10 (B 0.8, C 1.0, S 1.0, R 1.0, P 0), T/F 10/10, SIMILAR.** Both targets were met in both rounds.
+  Score 9/10 (B 0.8, C 1.0, S 1.0, R 1.0, P 0), T/F 10/10, SIMILAR. Round 3 (fresh chat): Score 10/10
+  (all 1.0, P 0), T/F 10/10, PARTIALLY SIMILAR.** Both targets were met in every round.
   The judge's findings drove refinement rounds 2 and 3 (`docs/agent_logs/llm_a/04_refinement_round2.md`,
   `05_refinement_round3.md`). Bundles for each round are in `judge/round*/`.
 

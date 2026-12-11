@@ -10,6 +10,7 @@ Deviation from LockForge: the paper recommends a *different* model as judge (cro
 |---|---|---|
 | 1 | `judge/round1/code_bundle.md` | `round1_01_explain.md`, `round1_02_tf.md`, `round1_03_compare.md`, `round1_04_score.md` |
 | 2 | `judge/round2/code_bundle.md` | `round2_01_explain.md`, `round2_02_tf.md`, `round2_03_compare.md`, `round2_04_score.md` |
+| 3 | `judge/round3/code_bundle.md` | `round3_01_explain.md`, `round3_02_tf.md`, `round3_03_compare.md`, `round3_04_score.md` |
 
 ## Round 1 summary
 Score **8** (B 0.8, C 1.0, S 1.0, R 0.5, P 0) · T/F **10/10** · comparison **SIMILAR**. Targets met.
@@ -19,3 +20,9 @@ Fresh chat, round-2 bundle. Score **9** (B 0.8, C 1.0, S 1.0, R 1.0, P 0) · T/F
 Targets met. Partial items: B3 (formal full-level split check only on c17) and B5 (fabric never programmed from
 the bitstream). The explanation also listed an OpenFPGA-hook bug, an invalid 24 h extrapolation, a confounded
 ablation and redundant output LUTs. LLM-A's response is in `docs/agent_logs/llm_a/05_refinement_round3.md`.
+
+## Round 3 summary
+Fresh chat, round-3 bundle. Score **10** (B 1.0, C 1.0, S 1.0, R 1.0, P 0) · T/F **10/10** · comparison
+**PARTIALLY SIMILAR** (all 17 mechanism points agree; the differences are the paper's own result claims in LLM-A's
+forethought summary versus our logs, i.e. the deviations documented in `docs/REPORT.md`). Targets met. The judge
+notes that the checklist does not penalise the evaluation-level weaknesses it listed in Task 1 (f).

@@ -20,13 +20,16 @@
 |---|---|---|---|---|
 | 1 | **8** (0.8, 1.0, 1.0, 0.5, 0) | **10/10** | SIMILAR | Both targets met. The judge found one real bug (stale adjacency cache) and raised evaluation-validity concerns |
 | 2 | **9** (0.8, 1.0, 1.0, 1.0, 0) | **10/10** | SIMILAR | Fresh chat, bundle `judge/round2/code_bundle.md`. B3 and B5 partial; the judge also flagged an OpenFPGA-hook bug, an invalid 24 h extrapolation and a confounded ablation |
-| 3 (refinement) | not re-judged | | | All round-2 findings addressed in `docs/agent_logs/llm_a/05_refinement_round3.md`; experiments re-run |
+| 3 | **10** (1.0, 1.0, 1.0, 1.0, 0) | **10/10** | PARTIALLY SIMILAR | Fresh chat, bundle `judge/round3/code_bundle.md`, after the refinement in `05_refinement_round3.md`. All checklist items pass. The comparison matched on all 17 mechanism points but counted the paper's own result claims (24 h, negative area, 100–350 % eFPGA) in LLM-A's forethought summary against our logs; those are the documented deviations of §4.1/§5 |
 
-The targets (Score ≥ 8, T/F ≥ 8/10, all local runs passing) were met in both judged rounds. Round 1's partial
+The targets (Score ≥ 8, T/F ≥ 8/10, all local runs passing) were met in all three judged rounds; the final score is 10/10. Round 1's partial
 items (B4 key verification, B5 bitstream, R logs) were fixed for round 2. Round 2's partial items were B3 (formal
 re-assembly check only on c17) and B5 (fabric never programmed from its bitstream); both are fixed in round 3:
 the re-assembled netlist is now proven gate-for-gate identical at every level of every benchmark, and the
-eFPGA attack netlist is programmed from the decoded bitstream and checked for equivalence.
+eFPGA attack netlist is programmed from the decoded bitstream and checked for equivalence. The round-3 judge's
+remaining remarks concern interpretation, not implementation: thresholds censored at k = 5 on full EPFL, ‖k‖
+including unaddressable and duplicate entries, the two area models disagreeing, and the ablation not supporting
+RoCGC. All four are stated in §4 and §5 and are left as open limitations (see §7).
 
 ## 3. What was implemented (paper → code)
 
@@ -153,6 +156,12 @@ Summary (details in `docs/BOTTLENECKS.md`):
 ## 7. Limitations
 
 * Only the SAT attack is evaluated, as in the paper. No AppSAT, removal or structural attacks, and no timing or power.
+* Open remarks from the round-3 judge (not fixed):
+  * On full EPFL, 7 of 10 summary rows time out at k = 5, the smallest point tested, so their threshold is only "≤ 5".
+  * The `k` in the tables counts redacted sub-circuits; each sub-circuit gets one LUT per output port.
+  * The deterministic rocgc/score "repeats" re-time the same instance (identical DIP counts), so they measure timing noise, not selection variance.
+  * Redacted netlists keep structural hints (MUX net names `lut<sid>_…`, contiguous per-LUT key numbering); no renaming step is applied, so structural attacks are not addressed.
+  * The plug-in hooks (OpenFPGA, external attack, commercial synthesis) are tested only with fake tools.
 * Table II attack wall times were measured with 4 jobs sharing 4 cores, so they are noisy to within a factor of about 1.5.
   The selection ablation (§4.3) runs alone, after the table jobs.
 * Area values in the summary come from two back-ends (Yosys for the scaled set, the unit model for full EPFL);
