@@ -103,5 +103,3 @@ Files are missing from the bundle. scripts/make_judge_bundle.py is listed in the
 Tests: 19/19 pass (66 s). They check that each piece of machinery is internally consistent: the MUX tree, Eq. 1 on a toy circuit, split structure, correct-key equivalence and attack plumbing. They do not check any security claim. test_pipeline asserts that eFPGA area exceeds LUT area, which the model guarantees regardless.
 
 Verdict: The core mechanism looks correctly implemented: splitting, building the key from MUX-tree truth tables, verifying the correct key, and the SAT attack. The experimental evidence is weak. The attack budgets are minutes and they decide the main metric. The eFPGA baseline is IO-bound and charged for key storage that the LUT scheme is not charged for. The LUT area deltas look like synthesis noise. And the logs are incomplete, so the security and overhead conclusions are not established by this bundle
-
-*(The user then asked: "then i paste step 2 in?")*

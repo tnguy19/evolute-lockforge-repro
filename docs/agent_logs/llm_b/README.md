@@ -4,6 +4,10 @@ The user ran LLM-B on **Claude Opus**, in a new, isolated chat for every round (
 paper. Each file holds the prompt sent and the judge's reply, verbatim, as the user pasted it
 back into the project.
 
+**Editing note.** The judge's replies are unchanged. One off-workflow line from the user's side was removed: a
+procedural side question between messages 1 and 2 of round 1 (asking whether to paste the next prompt). No
+prompt text, reply text or score was changed. The LLM-A prompts in `../llm_a/` needed no edits.
+
 Deviation from LockForge: the paper recommends a *different* model as judge (cross-model judging). Here the judge was the same model family as the coder (Claude Opus), so isolation comes only from separate chats with no shared context and no paper, not from a different model. Shared model biases between coder and judge cannot be ruled out.
 
 | Round | Bundle | Files |
