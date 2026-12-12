@@ -29,6 +29,19 @@ judge LLM that sees only the code (LLM-B).
 | Table II and Fig. 6 experiment driver | `evolute/pipeline.py`, `python -m evolute table2` |
 | Plug-in back-ends for the proprietary tools | `evolute/backends.py` |
 
+## Demo (about 10 seconds)
+
+```bash
+git clone https://github.com/tnguy19/evolute-lockforge-repro
+cd evolute-lockforge-repro
+python -m pip install python-sat networkx   # all the demo needs
+bash demo.sh                                # press Enter to step through
+```
+
+It splits ISCAS c17 into sub-circuits, redacts 2 of them into LUTs (16-bit key), breaks the key with the
+SAT attack and verifies the recovered key, then repeats the attack on `arbiter_s` with 5 and 25 LUTs to
+show attack time growing with the number of LUTs (about 0.4 s vs 4 s).
+
 ## Install
 
 ```bash
